@@ -171,36 +171,21 @@ Each gene shows:
 
 ## Project Structure
 
-```
-genomeSearch/
-├── app.py                 # Flask application and API routes
-├── schema.py              # Database schema definition
-├── build_database.py      # NCBI data parser and database builder
-├── download_data.py       # NCBI FTP downloader
-├── download_gwas.py       # GWAS Catalog downloader
-├── import_gwas.py         # GWAS data importer
-├── download_gnomad.py     # gnomAD constraint data downloader
-├── import_gnomad.py       # gnomAD data importer
-├── download_clinvar.py    # ClinVar variant data downloader
-├── import_clinvar.py      # ClinVar data importer
-├── import_gene_summaries.py # NCBI gene summary importer
-├── rebuild_fts.py         # FTS index rebuilder utility
-├── requirements.txt       # Python dependencies
-├── data/
-│   ├── genome.db          # SQLite database (generated)
-│   ├── gene_info.txt      # NCBI gene info (downloaded)
-│   ├── gene2go.txt        # Gene Ontology data (downloaded)
-│   ├── gene_summary.gz    # NCBI gene summaries (downloaded)
-│   └── gwas_catalog.tsv   # GWAS Catalog data (downloaded)
-├── static/
-│   ├── style.css          # Application styles
-│   └── app.js             # Frontend JavaScript
-├── templates/
-│   └── index.html         # Main HTML template
-└── tests/
-    ├── test_app.py        # API endpoint tests
-    └── test_database.py   # Database integrity tests
-```
+| Area | Contents |
+|------|----------|
+| Flask app | `app.py`, `schema.py`, `static/`, and `templates/` |
+| Database setup | `build_database.py`, `rebuild_fts.py` |
+| Data ingestion | `download_*.py`, `import_*.py` |
+| Research analyses | Scripts in `research/`, with root-level compatibility launchers for existing commands; see the [research script guide](docs/research-scripts.md). CSV and plot outputs are in `results/` |
+| Archived analysis | Earlier paradox-gene scripts and their outputs in `archive_paradox/` |
+| Local data | Downloaded source files and the active SQLite database in `data/` |
+| Tests | `tests/`, with the sample database and its builder in `tests/fixtures/` |
+| .NET port | API, importer, tests, and specification in `dotnet/`; deployment notes are in `docs/` |
+
+The Flask app uses `data/genome.db` by default; set `GENOME_DB` to use another
+database. The empty legacy database file previously at the repository root was
+removed; the app and data scripts use `data/genome.db`.
+Research outputs are also tracked in `results/` and `archive_paradox/`.
 
 ## API Endpoints
 
