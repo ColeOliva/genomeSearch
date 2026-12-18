@@ -16,14 +16,17 @@ def find_pleiotropic_genes():
     # We use GROUP_CONCAT to get a readable list of the traits for manual review
     query = """
     SELECT 
+        g.gene_id,
         g.symbol,
         COUNT(DISTINCT gt.reported_trait) as distinct_trait_count,
+        COUNT(DISTINCT gt.efo_trait) as distinct_efo_count,
         GROUP_CONCAT(DISTINCT gt.reported_trait) as trait_list
     FROM genes g
     JOIN gene_traits gt ON g.gene_id = gt.gene_id
+    WHERE g.tax_id = 9606 AND gt.is_gws = 1
     GROUP BY g.gene_id
     HAVING distinct_trait_count > 10
-    ORDER BY distinct_trait_count DESC
+    ORDER BY distinct_efo_count DESC, distinct_trait_count DESC
     """
     
     print("Executing query to find highly pleiotropic genes...")
