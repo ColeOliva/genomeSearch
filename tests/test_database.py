@@ -362,6 +362,68 @@ class TestClinVarData:
         ratio = result['summary_genes'] / result['variants_genes'] if result['variants_genes'] > 0 else 0
         assert ratio > 0.8, f"Only {ratio:.0%} of genes with variants have summaries"
 
+    def test_clinvar_single_assembly(self, db_connection):
+        """Test that full DB ClinVar variants use a single genome assembly (GRCh38)."""
+        sample_db = os.environ.get('GENOME_DB', '').endswith('tests/fixtures/sample.db')
+        if sample_db:
+            pytest.skip("Sample DB does not store assembly column")
+        rows = db_connection.execute(
+            "SELECT DISTINCT assembly FROM clinvar_variants"
+        ).fetchall()
+        assemblies = {r['assembly'] for r in rows}
+        assert assemblies == {'GRCh38'}, f"Expected GRCh38 only, found {assemblies}"
+
+    def test_gnomad_canonical_uniqueness_and_v4_pli(self, db_connection):
+        """Test that gene_constraints stores 1 row per gene per version and v4.1 has pLI populated."""
+        sample_db = os.environ.get('GENOME_DB', '').endswith('tests/fixtures/sample.db')
+        if sample_db:
+            pytest.skip("Sample DB has minimal constraint fixture")
+        dupes = db_connection.execute(
+            "SELECT COUNT(*) FROM (SELECT gene_id, gnomad_version FROM gene_constraints "
+            "GROUP BY gene_id, gnomad_version HAVING COUNT(*) > 1)"
+        ).fetchone()[0]
+        assert dupes == 0, f"Found {dupes} duplicate (gene_id, gnomad_version) rows"
+        v4_pli = db_connection.execute(
+            "SELECT COUNT(pli) FROM gene_constraints WHERE gnomad_version = 'v4.1'"
+        ).fetchone()[0]
+        assert v4_pli > 15000, f"Expected >15000 non-null v4.1 pLI values, found {v4_pli}"
+        v2_low = db_connection.execute(
+            "SELECT COUNT(loeuf_lower) FROM gene_constraints WHERE gnomad_version = 'v2.1.1'"
+        ).fetchone()[0]
+        assert v2_low > 15000, f"Expected >15000 non-null v2.1.1 loeuf_lower values, found {v2_low}"
+
+    def test_gene_summaries_populated(self, db_connection):
+        """Test that gene_summaries is populated."""
+        sample_db = os.environ.get('GENOME_DB', '').endswith('tests/fixtures/sample.db')
+        cnt = db_connection.execute("SELECT COUNT(*) FROM gene_summaries").fetchone()[0]
+        if sample_db:
+            assert cnt >= 1
+        else:
+            assert cnt > 100000, f"Expected >100000 gene summaries, found {cnt}"
+
+    def test_gwas_no_exact_duplicates_and_beta_populated(self, db_connection):
+        """Test GWAS deduplication and OR/BETA separation on full DB."""
+        sample_db = os.environ.get('GENOME_DB', '').endswith('tests/fixtures/sample.db')
+        if sample_db:
+            pytest.skip("Sample DB has minimal GWAS fixture")
+        dupes = db_connection.execute(
+            "SELECT COUNT(*) - COUNT(DISTINCT gene_id || '|' || COALESCE(snp_id,'') || '|' || "
+            "COALESCE(reported_trait,'') || '|' || COALESCE(study_id,'')) FROM gene_traits"
+        ).fetchone()[0]
+        assert dupes == 0, f"Found {dupes} duplicate GWAS rows"
+        beta_cnt = db_connection.execute(
+            "SELECT COUNT(*) FROM gene_traits WHERE beta_coefficient IS NOT NULL"
+        ).fetchone()[0]
+        assert beta_cnt > 10000, f"Expected >10000 separated beta_coefficient rows, found {beta_cnt}"
+
+    def test_no_clinvar_summary_orphans(self, db_connection):
+        """Test zero orphan gene_ids in clinvar_gene_summary."""
+        orphans = db_connection.execute(
+            "SELECT COUNT(*) FROM clinvar_gene_summary s "
+            "LEFT JOIN genes g ON s.gene_id = g.gene_id WHERE g.gene_id IS NULL"
+        ).fetchone()[0]
+        assert orphans == 0, f"Found {orphans} orphan rows in clinvar_gene_summary"
+
 
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])

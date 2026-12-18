@@ -112,8 +112,76 @@ def create_schema(conn):
             
             -- Metadata
             gnomad_version TEXT,
+            is_canonical INTEGER DEFAULT 0,
+            is_mane_select INTEGER DEFAULT 0,
             
             FOREIGN KEY (gene_id) REFERENCES genes(gene_id)
+        )
+    ''')
+
+    # GWAS studies table
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS gwas_studies (
+            study_id TEXT PRIMARY KEY,
+            pubmed_id TEXT,
+            first_author TEXT,
+            publication_date TEXT,
+            journal TEXT,
+            title TEXT,
+            initial_sample_size TEXT,
+            replication_sample_size TEXT
+        )
+    ''')
+
+    # GWAS traits table (EFO-based)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS traits (
+            trait_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            efo_trait TEXT,
+            reported_trait TEXT UNIQUE,
+            trait_category TEXT
+        )
+    ''')
+
+    # GWAS gene-trait associations
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS gene_traits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            gene_id INTEGER NOT NULL,
+            gene_symbol TEXT NOT NULL,
+            trait_id INTEGER,
+            reported_trait TEXT,
+            efo_trait TEXT,
+            p_value REAL,
+            p_value_text TEXT,
+            risk_allele TEXT,
+            risk_allele_freq REAL,
+            odds_ratio REAL,
+            beta_coefficient REAL,
+            ci_text TEXT,
+            chromosome TEXT,
+            position INTEGER,
+            snp_id TEXT,
+            study_id TEXT,
+            pubmed_id TEXT,
+            sample_description TEXT,
+            is_gws INTEGER DEFAULT 0,
+            gene_source TEXT,
+            FOREIGN KEY (gene_id) REFERENCES genes(gene_id),
+            FOREIGN KEY (trait_id) REFERENCES traits(trait_id)
+        )
+    ''')
+
+    # Provenance metadata for imported datasets
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS data_metadata (
+            dataset TEXT PRIMARY KEY,
+            source_file TEXT,
+            source_version TEXT,
+            row_count INTEGER,
+            sha256 TEXT,
+            imported_at TEXT,
+            notes TEXT
         )
     ''')
     
@@ -172,6 +240,12 @@ def create_schema(conn):
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_constraints_symbol ON gene_constraints(gene_symbol)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_constraints_pli ON gene_constraints(pli)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_constraints_loeuf ON gene_constraints(loeuf)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_gene_traits_gene_id ON gene_traits(gene_id)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_gene_traits_symbol ON gene_traits(gene_symbol)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_gene_traits_trait ON gene_traits(reported_trait)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_gene_traits_efo ON gene_traits(efo_trait)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_gene_traits_gws ON gene_traits(is_gws)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_traits_efo ON traits(efo_trait)')
     
     # ClinVar indexes
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_clinvar_summary_gene ON clinvar_gene_summary(gene_id)')

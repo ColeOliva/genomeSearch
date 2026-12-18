@@ -450,6 +450,35 @@ class TestChromosomeDetailEndpoint:
         data = json.loads(response.data)
         assert data['chromosome'] == 'X'
 
+    def test_chromosome_region_returns_200(self, client):
+        """Test that chromosome region endpoint returns JSON instead of 500."""
+        response = client.get('/chromosome/17/region?species=9606&region=q21')
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert data['chromosome'] == '17'
+        assert isinstance(data['genes'], list)
+
+    def test_tolerant_filter_excludes_unannotated(self, client):
+        """Test that unannotated genes (no gnomAD row) are not returned as tolerant."""
+        response = client.get('/search?q=Gnai2&constraint=tolerant')
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        for row in data['results']:
+            assert row['pli'] is not None and row['pli'] < 0.5
+
+    def test_search_invalid_species_returns_400(self, client):
+        """Test that non-integer species returns 400 cleanly."""
+        response = client.get('/search?q=BRCA1&species=notanint')
+        assert response.status_code == 400
+
+    def test_metadata_endpoint_returns_200(self, client):
+        """Test that /metadata returns JSON dataset provenance list."""
+        response = client.get('/metadata')
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert 'datasets' in data
+        assert isinstance(data['datasets'], list)
+
 
 class TestStaticFiles:
     """Tests for static file serving."""

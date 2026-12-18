@@ -1,105 +1,95 @@
-import sqlite3
 import os
-import pandas as pd
+import sqlite3
 import numpy as np
+import pandas as pd
 
 from research.paths import DB_PATH, RESULTS_DIR
+from research.scoring_metric import load_canonical_constraints
 
-def calculate_npi(df, domain_w, trait_w, constraint_w, transform='log1p'):
-    # Create a copy so we don't modify the shared dataframe directly
-    df_calc = df.copy()
-    
+
+def calculate_npi(df, domain_w, trait_w, constraint_w, trait_col='total_raw_traits',
+                  transform='log1p', constraint_col='pli_imputed'):
     if transform == 'log1p':
-        trait_val = np.log1p(df_calc['total_raw_traits'])
+        trait_val = np.log1p(df[trait_col])
     elif transform == 'sqrt':
-        trait_val = np.sqrt(df_calc['total_raw_traits'])
-    elif transform == 'none':
-        trait_val = df_calc['total_raw_traits']
+        trait_val = np.sqrt(df[trait_col])
     else:
-        trait_val = df_calc['total_raw_traits'] # fallback
-        
+        trait_val = df[trait_col]
+
     max_domains = 8.0
     max_trait_val = trait_val.max()
-    
-    domain_score = (df_calc['unique_domain_count'] / max_domains) * domain_w
-    trait_score = (trait_val / max_trait_val) * trait_w
-    constraint_score = df_calc['pli'] * constraint_w
-    
+    domain_score = (df['unique_domain_count'] / max_domains) * domain_w
+    trait_score = (trait_val / max_trait_val) * trait_w if max_trait_val > 0 else 0.0
+    constraint_score = df[constraint_col] * constraint_w
     return domain_score + trait_score + constraint_score
 
+
 def run_sensitivity_analysis():
-    print("Running Sensitivity Analysis on NPI...")
-    
+    print("Running Sensitivity & Baseline Analysis on NPI...")
+
     semantic_csv = os.path.join(RESULTS_DIR, 'semantic_pleiotropy_hubs.csv')
     if not os.path.exists(semantic_csv):
         print(f"Error: {semantic_csv} not found.")
         return
-        
+
     df_hubs = pd.read_csv(semantic_csv)
-    
     conn = sqlite3.connect(DB_PATH)
-    query = "SELECT gene_symbol as symbol, pli, loeuf, oe_lof FROM gene_constraints"
-    df_constraints = pd.read_sql_query(query, conn)
+    df_constraints = load_canonical_constraints(conn)
     conn.close()
-    
-    df = pd.merge(df_hubs, df_constraints, on='symbol', how='left')
-    df['pli'] = df['pli'].fillna(df['pli'].median())
-    
-    # Define our test scenarios
-    # Tuples of (Domain Weight, Trait Weight, Constraint Weight, Transform Name)
-    scenarios = [
-        # Baseline
-        (50, 25, 25, 'log1p'),
-        # High Domain Dependence
-        (70, 15, 15, 'log1p'),
-        # Low Domain Dependence
-        (30, 35, 35, 'log1p'),
-        # Different Transforms (to test publication bias handling)
-        (50, 25, 25, 'sqrt'),
-        (50, 25, 25, 'none'),
-    ]
-    
-    # Track the ranks of specific highly interesting exploratory signals and benchmark genes
+
+    if 'gene_id' in df_hubs.columns:
+        df = pd.merge(df_hubs, df_constraints[['gene_id', 'pli', 'loeuf']], on='gene_id', how='left')
+        assert df['gene_id'].is_unique, "Sensitivity merge must keep 1 row per gene_id"
+    else:
+        df_c_sym = df_constraints.drop_duplicates(subset=['gene_symbol'], keep='first')
+        df = pd.merge(df_hubs, df_c_sym[['gene_symbol', 'pli', 'loeuf']],
+                      left_on='symbol', right_on='gene_symbol', how='left')
+
+    df['pli_imputed'] = df['pli'].fillna(df['pli'].median())
+    df['loeuf_constraint'] = (1.0 - np.clip(df['loeuf'], 0.0, 2.0) / 2.0)
+    df['loeuf_imputed'] = df['loeuf_constraint'].fillna(df['loeuf_constraint'].median())
+    trait_col = 'total_efo_traits' if 'total_efo_traits' in df.columns else 'total_raw_traits'
+
+    scenarios = {
+        'Base': calculate_npi(df, 50, 25, 25, trait_col, 'log1p', 'pli_imputed'),
+        'D70': calculate_npi(df, 70, 15, 15, trait_col, 'log1p', 'pli_imputed'),
+        'D30': calculate_npi(df, 30, 35, 35, trait_col, 'log1p', 'pli_imputed'),
+        'Sqrt': calculate_npi(df, 50, 25, 25, trait_col, 'sqrt', 'pli_imputed'),
+        'NoScale': calculate_npi(df, 50, 25, 25, trait_col, 'none', 'pli_imputed'),
+        'LOEUF': calculate_npi(df, 50, 25, 25, trait_col, 'log1p', 'loeuf_imputed'),
+        'RawOnly': df['total_raw_traits'],
+        'Domains': df['unique_domain_count'],
+    }
+
+    for name, series in scenarios.items():
+        df[f'rank_{name}'] = series.rank(ascending=False, method='min')
+
     novel_targets = ['FADS2', 'JMJD1C', 'CELSR2']
     benchmarks = ['APOE', 'ABO', 'TCF7L2', 'SH2B3']
     all_targets = novel_targets + benchmarks
-    
-    results = {target: [] for target in all_targets}
-    
-    for (d_w, t_w, c_w, trans) in scenarios:
-        scenario_name = f"D{d_w}_T{t_w}_C{c_w}_{trans}"
-        df[scenario_name] = calculate_npi(df, d_w, t_w, c_w, trans)
-        
-        # Rank them
-        df['rank_' + scenario_name] = df[scenario_name].rank(ascending=False, method='min')
-        
-        for target in all_targets:
-            # Get rank for target gene
-            target_rank = df[df['symbol'] == target]['rank_' + scenario_name].values
-            if len(target_rank) > 0:
-                results[target].append(int(target_rank[0]))
-            else:
-                results[target].append(None)
-                
-    # Display Sensitivity Matrix
-    print(f"\n{'Gene Role':<15} | {'Gene':<10} | {'Base Rank':<10} | {'D70':<10} | {'D30':<10} | {'Sqrt':<10} | {'NoScale':<10}")
-    print("-" * 80)
-    for target in novel_targets:
-        r = results[target]
-        print(f"{'Novel Signal':<15} | {target:<10} | {r[0]:<10} | {r[1]:<10} | {r[2]:<10} | {r[3]:<10} | {r[4]:<10}")
-        
-    print("-" * 80)
-    for target in benchmarks:
-        r = results[target]
-        print(f"{'Benchmark':<15} | {target:<10} | {r[0]:<10} | {r[1]:<10} | {r[2]:<10} | {r[3]:<10} | {r[4]:<10}")
 
-    # Evaluate Stability
-    print("\n--- Stability Conclusion ---")
-    fads2_ranks = results['FADS2']
-    if all(r is not None and r <= 15 for r in fads2_ranks):
-        print("-> FADS2 is highly stable and robust across all weighting and scaling assumptions.")
-    else:
-        print("-> FADS2's rank fluctuates depending on assumptions. It is highly sensitive to the metric.")
+    def fmt_rank(val):
+        return 'N/A' if val is None or pd.isna(val) else str(int(val))
+
+    col_names = list(scenarios.keys())
+    header = f"{'Role':<12} | {'Gene':<8} | " + ' | '.join(f"{c:>7}" for c in col_names)
+    print(f"\nUnique genes evaluated: {len(df):,} (trait metric: {trait_col})")
+    print(header)
+    print('-' * len(header))
+    for role, group in [('Novel', novel_targets), ('Benchmark', benchmarks)]:
+        for target in group:
+            row = df[df['symbol'] == target]
+            vals = [fmt_rank(row[f'rank_{c}'].iloc[0]) if not row.empty else 'N/A' for c in col_names]
+            print(f"{role:<12} | {target:<8} | " + ' | '.join(f"{v:>7}" for v in vals))
+        print('-' * len(header))
+
+    # Spearman rank correlation matrix across weighting schemes
+    rank_cols = [f'rank_{c}' for c in col_names]
+    corr = df[rank_cols].corr(method='spearman')
+    print("\n--- Spearman Rank Correlation vs Base NPI ---")
+    for c in col_names[1:]:
+        print(f"  Base vs {c:<8}: rho = {corr.loc['rank_Base', f'rank_{c}']:.4f}")
+
 
 if __name__ == "__main__":
     run_sensitivity_analysis()

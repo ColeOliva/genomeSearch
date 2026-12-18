@@ -10,15 +10,28 @@ This script:
 Run download_data.py first to get the required data files.
 """
 
+import gzip
 import os
 import sqlite3
 from collections import defaultdict
 
 from schema import DATA_DIR, DATABASE, reset_database
 
-# File paths - use FULL files (all species)
-GENE_INFO_FILE = os.path.join(DATA_DIR, 'gene_info.txt')
-GENE2GO_FILE = os.path.join(DATA_DIR, 'gene2go.txt')
+
+def _open_text(base_name):
+    """Open compressed .gz file if present, otherwise uncompressed .txt."""
+    gz_path = os.path.join(DATA_DIR, f'{base_name}.gz')
+    txt_path = os.path.join(DATA_DIR, f'{base_name}.txt')
+    if os.path.exists(gz_path):
+        return gzip.open(gz_path, 'rt', encoding='utf-8'), gz_path
+    if os.path.exists(txt_path):
+        return open(txt_path, 'r', encoding='utf-8'), txt_path
+    return None, None
+
+
+# File paths - prefer compressed .gz files (fallback to .txt)
+GENE_INFO_FILE = os.path.join(DATA_DIR, 'gene_info.gz')
+GENE2GO_FILE = os.path.join(DATA_DIR, 'gene2go.gz')
 
 # Popular model organisms and their taxonomy IDs
 # Add or remove species as needed
@@ -44,9 +57,9 @@ SPECIES = {
 SELECTED_TAX_IDS = set(SPECIES.keys())
 
 
-def parse_gene_info(filepath):
+def parse_gene_info(base_name='gene_info'):
     """
-    Parse NCBI gene_info file for selected species.
+    Parse NCBI gene_info(.gz|.txt) file for selected species.
     
     Columns (tab-separated):
     0: tax_id
@@ -70,11 +83,14 @@ def parse_gene_info(filepath):
     synonyms = defaultdict(list)
     species_counts = defaultdict(int)
     
+    fh, filepath = _open_text(base_name)
+    if fh is None:
+        raise FileNotFoundError(f"Could not find {base_name}.gz or {base_name}.txt in {DATA_DIR}")
     print(f"Parsing {filepath}...")
     print(f"  Filtering for {len(SELECTED_TAX_IDS)} species...")
     
     line_count = 0
-    with open(filepath, 'r', encoding='utf-8') as f:
+    with fh as f:
         for line in f:
             if line.startswith('#'):
                 continue
@@ -134,9 +150,9 @@ def parse_gene_info(filepath):
     return genes, synonyms, species_counts
 
 
-def parse_gene2go(filepath, gene_ids):
+def parse_gene2go(base_name, gene_ids):
     """
-    Parse NCBI gene2go file for GO term annotations.
+    Parse NCBI gene2go(.gz|.txt) file for GO term annotations.
     Only loads GO terms for genes we've already loaded.
     
     Columns (tab-separated):
@@ -151,14 +167,15 @@ def parse_gene2go(filepath, gene_ids):
     """
     go_terms = defaultdict(list)
     
-    if not os.path.exists(filepath):
-        print(f"  Warning: {filepath} not found, skipping GO terms")
+    fh, filepath = _open_text(base_name)
+    if fh is None:
+        print(f"  Warning: {base_name}.gz / {base_name}.txt not found, skipping GO terms")
         return go_terms
     
     print(f"Parsing {filepath}...")
     
     line_count = 0
-    with open(filepath, 'r', encoding='utf-8') as f:
+    with fh as f:
         for line in f:
             if line.startswith('#'):
                 continue
@@ -324,17 +341,19 @@ def main():
     print()
     
     # Check for required files
-    if not os.path.exists(GENE_INFO_FILE):
-        print(f"ERROR: {GENE_INFO_FILE} not found!")
+    fh_info, _ = _open_text('gene_info')
+    if fh_info is None:
+        print(f"ERROR: gene_info.gz / gene_info.txt not found in {DATA_DIR}!")
         print("Run 'python download_data.py' first to download the data.")
         return
+    fh_info.close()
     
     # Parse data files
-    genes, synonyms, species_counts = parse_gene_info(GENE_INFO_FILE)
+    genes, synonyms, species_counts = parse_gene_info('gene_info')
     
     # Get set of gene_ids for filtering GO terms
     gene_ids = {g['gene_id'] for g in genes}
-    go_terms = parse_gene2go(GENE2GO_FILE, gene_ids)
+    go_terms = parse_gene2go('gene2go', gene_ids)
     
     print()
     

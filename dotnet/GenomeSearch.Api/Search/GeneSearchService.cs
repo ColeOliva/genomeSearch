@@ -66,8 +66,14 @@ public sealed class GeneSearchService(
                 g.GeneType,
                 g.Species.CommonName,
                 g.Traits.Count,
-                g.Constraints.Max(c => (double?)c.Pli),
-                g.Constraints.Min(c => (double?)c.Loeuf),
+                g.Constraints
+                    .OrderByDescending(c => c.GnomadVersion == "v4.1")
+                    .Select(c => c.Pli)
+                    .FirstOrDefault(),
+                g.Constraints
+                    .OrderByDescending(c => c.GnomadVersion == "v4.1")
+                    .Select(c => c.Loeuf)
+                    .FirstOrDefault(),
                 g.Summary != null,
                 g.Traits.Any(),
                 g.ClinVarSummary.Max(c => (int?)c.PathogenicAlleles)))
@@ -99,7 +105,8 @@ public sealed class GeneSearchService(
         {
             // SQL Server CONTAINS requires full-text indexes on these columns.
             // The migration that provisions those indexes is intentionally separate.
-            var containsTerm = $"\"{EscapeFullTextTerm(queryText)}*\"";
+            var terms = SplitSearchTerms(queryText);
+            var containsTerm = string.Join(" AND ", terms.Select(t => $"\"{EscapeFullTextTerm(t)}*\""));
             return query.Where(g =>
                 EF.Functions.Contains(g.Symbol, containsTerm) ||
                 EF.Functions.Contains(g.Name!, containsTerm) ||
@@ -123,9 +130,18 @@ public sealed class GeneSearchService(
     private static IQueryable<Gene> ApplyConstraintFilter(IQueryable<Gene> query, string? value)
         => value?.ToLowerInvariant() switch
         {
-            "essential" => query.Where(g => g.Constraints.Any(c => c.Pli > 0.9)),
-            "constrained" => query.Where(g => g.Constraints.Any(c => c.Loeuf < 0.35)),
-            "tolerant" => query.Where(g => !g.Constraints.Any(c => c.Pli > 0.5)),
+            "essential" => query.Where(g => g.Constraints
+                .OrderByDescending(c => c.GnomadVersion == "v4.1")
+                .Select(c => c.Pli)
+                .FirstOrDefault() > 0.9),
+            "constrained" => query.Where(g => g.Constraints
+                .OrderByDescending(c => c.GnomadVersion == "v4.1")
+                .Select(c => c.Loeuf)
+                .FirstOrDefault() < 0.35),
+            "tolerant" => query.Where(g => g.Constraints
+                .OrderByDescending(c => c.GnomadVersion == "v4.1")
+                .Select(c => c.Pli)
+                .FirstOrDefault() < 0.5),
             _ => query
         };
 
@@ -161,6 +177,9 @@ public sealed class GeneSearchService(
             "any" => query.Where(g => g.GoTerms.Any()),
             _ => query
         };
+
+    private static IReadOnlyList<string> SplitSearchTerms(string value)
+        => value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static string EscapeFullTextTerm(string value)
         => value.Replace("\"", "\"\"", StringComparison.Ordinal);

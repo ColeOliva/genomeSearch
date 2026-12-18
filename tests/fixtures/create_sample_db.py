@@ -3,12 +3,17 @@ This avoids downloading the full genome DB in CI.
 """
 import os
 import sqlite3
+import sys
 
 DB = os.path.join(os.path.dirname(__file__), 'sample.db')
+FORCE = '--force' in sys.argv
 
 if os.path.exists(DB):
-    print(f"Sample DB already exists at {DB}")
-    exit(0)
+    if FORCE:
+        os.remove(DB)
+    else:
+        print(f"Sample DB already exists at {DB}")
+        exit(0)
 
 conn = sqlite3.connect(DB)
 cur = conn.cursor()

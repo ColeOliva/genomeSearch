@@ -98,6 +98,8 @@ class RedisCacheAdapter:
             if cursor == 0:
                 break
 
+DEFAULT_CACHE_TTL = 300  # seconds
+
 # Pick cache backend (optional Redis via env)
 if os.environ.get('CACHE_BACKEND', '').lower() == 'redis':
     REDIS_URL = os.environ.get('REDIS_URL')
@@ -109,7 +111,6 @@ if os.environ.get('CACHE_BACKEND', '').lower() == 'redis':
         cache = SimpleExpiringCache(DEFAULT_CACHE_TTL)
 else:
     # Default: in-process cache
-    DEFAULT_CACHE_TTL = 300  # seconds
     cache = SimpleExpiringCache(DEFAULT_CACHE_TTL)
 
 def db_mtime():
@@ -152,39 +153,58 @@ def search():
     if not query:
         return jsonify({'results': [], 'query': query})
     
-    conn = get_db()
-    cursor = conn.cursor()
-    
-    # Use FTS5 full-text search
-    safe_query = query.replace('"', '""')
-    fts_query = f'"{safe_query}"*'
-    
+    # Parse & validate pagination and species parameters early
+    try:
+        page = max(int(request.args.get('page', 1)), 1)
+        per_page = int(request.args.get('per_page', 50))
+        species_id = int(species) if species else None
+    except ValueError:
+        return jsonify({'error': 'Invalid numeric query parameter'}), 400
+
+    if per_page <= 0:
+        per_page = 50
+    per_page = min(per_page, 100)
+    offset = (page - 1) * per_page
+
+    # Tokenize multi-word queries safely so non-adjacent terms both match
+    tokens = [tok.replace('"', '""') for tok in query.split() if tok.strip()]
+    fts_query = ' '.join(f'"{tok}"*' for tok in tokens)
+
     # Build dynamic WHERE clause for filters
     filters = []
     params = [fts_query]
-    
-    if species:
+
+    if species_id is not None:
         filters.append("g.tax_id = ?")
-        params.append(int(species))
-    
+        params.append(species_id)
+
     if chromosome:
         filters.append("g.chromosome = ?")
         params.append(chromosome)
-    
+
+    preferred_pli = (
+        "(SELECT gc.pli FROM gene_constraints gc WHERE gc.gene_id = g.gene_id "
+        "ORDER BY CASE gc.gnomad_version WHEN 'v4.1' THEN 1 WHEN 'v2.1.1' THEN 2 ELSE 3 END LIMIT 1)"
+    )
+    preferred_loeuf = (
+        "(SELECT gc.loeuf FROM gene_constraints gc WHERE gc.gene_id = g.gene_id "
+        "ORDER BY CASE gc.gnomad_version WHEN 'v4.1' THEN 1 WHEN 'v2.1.1' THEN 2 ELSE 3 END LIMIT 1)"
+    )
     if constraint == 'essential':
-        filters.append("EXISTS (SELECT 1 FROM gene_constraints gc WHERE gc.gene_id = g.gene_id AND gc.pli > 0.9)")
+        filters.append(f"{preferred_pli} > 0.9")
     elif constraint == 'constrained':
-        filters.append("EXISTS (SELECT 1 FROM gene_constraints gc WHERE gc.gene_id = g.gene_id AND gc.loeuf < 0.35)")
+        filters.append(f"{preferred_loeuf} < 0.35")
     elif constraint == 'tolerant':
-        filters.append("NOT EXISTS (SELECT 1 FROM gene_constraints gc WHERE gc.gene_id = g.gene_id AND gc.pli > 0.5)")
-    
+        # Require actual constraint data so unannotated / non-human genes are not labeled tolerant
+        filters.append(f"{preferred_pli} IS NOT NULL AND {preferred_pli} < 0.5")
+
     if clinical == 'pathogenic':
         filters.append("EXISTS (SELECT 1 FROM clinvar_gene_summary cv WHERE cv.gene_id = g.gene_id AND cv.pathogenic_alleles > 0)")
     elif clinical == 'gwas':
-        filters.append("(SELECT COUNT(*) FROM gene_traits gt WHERE gt.gene_id = g.gene_id) > 0")
+        filters.append("EXISTS (SELECT 1 FROM gene_traits gt WHERE gt.gene_id = g.gene_id)")
     elif clinical == 'disease':
-        filters.append("(EXISTS (SELECT 1 FROM clinvar_gene_summary cv WHERE cv.gene_id = g.gene_id AND cv.pathogenic_alleles > 0) OR (SELECT COUNT(*) FROM gene_traits gt WHERE gt.gene_id = g.gene_id) > 0)")
-    
+        filters.append("(EXISTS (SELECT 1 FROM clinvar_gene_summary cv WHERE cv.gene_id = g.gene_id AND cv.pathogenic_alleles > 0) OR EXISTS (SELECT 1 FROM gene_traits gt WHERE gt.gene_id = g.gene_id))")
+
     if gene_type == 'protein-coding':
         filters.append("g.gene_type = 'protein-coding'")
     elif gene_type == 'pseudo':
@@ -193,7 +213,7 @@ def search():
         filters.append("(g.gene_type LIKE '%RNA%' OR g.gene_type LIKE '%ncRNA%')")
     elif gene_type == 'other':
         filters.append("g.gene_type NOT IN ('protein-coding') AND g.gene_type NOT LIKE '%pseudo%' AND g.gene_type NOT LIKE '%RNA%'")
-    
+
     if go_category == 'function':
         filters.append("EXISTS (SELECT 1 FROM gene_go_terms ggo WHERE ggo.gene_id = g.gene_id AND ggo.category = 'Function')")
     elif go_category == 'process':
@@ -202,19 +222,10 @@ def search():
         filters.append("EXISTS (SELECT 1 FROM gene_go_terms ggo WHERE ggo.gene_id = g.gene_id AND ggo.category = 'Component')")
     elif go_category == 'any':
         filters.append("EXISTS (SELECT 1 FROM gene_go_terms ggo WHERE ggo.gene_id = g.gene_id)")
-    
+
     where_clause = "gene_fts MATCH ?"
     if filters:
         where_clause += " AND " + " AND ".join(filters)
-    
-    # Pagination parameters (parse early so we can include in cache key)
-    page = int(request.args.get('page', 1))
-    per_page = int(request.args.get('per_page', 50))
-    if per_page <= 0:
-        per_page = 50
-    per_page = min(per_page, 100)
-    page = max(page, 1)
-    offset = (page - 1) * per_page
 
     # Build cache key including DB mtime and all filter params to avoid stale/incorrect hits
     cache_key = f"search:{db_mtime()}:{query}:{species}:{chromosome}:{constraint}:{clinical}:{gene_type}:{go_category}:{page}:{per_page}"
@@ -222,26 +233,28 @@ def search():
     if cached is not None:
         return jsonify(cached)
 
+    conn = get_db()
+    cursor = conn.cursor()
     total = 0
     try:
-
-        # Count total matching rows (gene_fts rows join genes)
-        count_params = list(params)
+        # Count total matching rows
         count_sql = f'''SELECT COUNT(*) as total FROM gene_fts JOIN genes g ON gene_fts.gene_id = g.gene_id WHERE {where_clause}'''
-        cursor.execute(count_sql, count_params)
+        cursor.execute(count_sql, list(params))
         row = cursor.fetchone()
         total = row[0] if row else 0
 
-        # Main query with LIMIT/OFFSET
+        # Prefer gnomAD v4.1 canonical record, falling back to v2.1.1
         params_main = list(params) + [per_page, offset]
         cursor.execute(f'''
-            SELECT g.gene_id, g.tax_id, g.symbol, g.name, g.chromosome, 
+            SELECT g.gene_id, g.tax_id, g.symbol, g.name, g.chromosome,
                    g.map_location, g.description, g.gene_type,
                    s.common_name as species_name,
                    snippet(gene_fts, 1, '<mark>', '</mark>', '...', 32) as matched_text,
                    (SELECT COUNT(*) FROM gene_traits gt WHERE gt.gene_id = g.gene_id) as trait_count,
-                   (SELECT MAX(pli) FROM gene_constraints gc WHERE gc.gene_id = g.gene_id) as pli,
-                   (SELECT MIN(loeuf) FROM gene_constraints gc WHERE gc.gene_id = g.gene_id) as loeuf,
+                   (SELECT gc.pli FROM gene_constraints gc WHERE gc.gene_id = g.gene_id
+                    ORDER BY CASE gc.gnomad_version WHEN 'v4.1' THEN 1 WHEN 'v2.1.1' THEN 2 ELSE 3 END LIMIT 1) as pli,
+                   (SELECT gc.loeuf FROM gene_constraints gc WHERE gc.gene_id = g.gene_id
+                    ORDER BY CASE gc.gnomad_version WHEN 'v4.1' THEN 1 WHEN 'v2.1.1' THEN 2 ELSE 3 END LIMIT 1) as loeuf,
                    (EXISTS (SELECT 1 FROM gene_summaries gs WHERE gs.gene_id = g.gene_id)) as has_summary,
                    (EXISTS (SELECT 1 FROM gene_traits gt WHERE gt.gene_id = g.gene_id)) as has_gwas,
                    (SELECT MAX(pathogenic_alleles) FROM clinvar_gene_summary cv WHERE cv.gene_id = g.gene_id) as clinvar_pathogenic
@@ -255,19 +268,23 @@ def search():
 
         results = [dict(row) for row in cursor.fetchall()]
     except sqlite3.OperationalError:
-        # Fallback to simple LIKE search if FTS fails
-        cursor.execute('''
-            SELECT g.gene_id, g.tax_id, g.symbol, g.name, g.chromosome, 
+        # Fallback to LIKE search honoring active filters and computing total
+        fb_filters = ['(g.symbol LIKE ? OR g.name LIKE ? OR g.description LIKE ?)'] + filters
+        fb_params = [f'%{query}%', f'%{query}%', f'%{query}%'] + params[1:]
+        fb_where = ' AND '.join(fb_filters)
+        total = cursor.execute(f'SELECT COUNT(*) FROM genes g WHERE {fb_where}', fb_params).fetchone()[0]
+        cursor.execute(f'''
+            SELECT g.gene_id, g.tax_id, g.symbol, g.name, g.chromosome,
                    g.map_location, g.description, g.gene_type,
                    s.common_name as species_name
             FROM genes g
             JOIN species s ON g.tax_id = s.tax_id
-            WHERE g.symbol LIKE ? OR g.name LIKE ? OR g.description LIKE ?
-            LIMIT 100
-        ''', (f'%{query}%', f'%{query}%', f'%{query}%'))
+            WHERE {fb_where}
+            LIMIT ? OFFSET ?
+        ''', fb_params + [per_page, offset])
         results = [dict(row) for row in cursor.fetchall()]
-    
-    conn.close()
+    finally:
+        conn.close()
 
     payload = {'results': results, 'query': query, 'page': page, 'per_page': per_page, 'total': total}
     try:
@@ -283,115 +300,110 @@ def search():
 def gene_detail(gene_id):
     """Get detailed info for a specific gene."""
     conn = get_db()
-    cursor = conn.cursor()
-    
-    cursor.execute('''
-        SELECT g.*, s.common_name as species_name, s.name as species_scientific
-        FROM genes g
-        JOIN species s ON g.tax_id = s.tax_id
-        WHERE g.gene_id = ?
-    ''', (gene_id,))
-    gene = cursor.fetchone()
-    
-    if not gene:
-        return jsonify({'error': 'Gene not found'}), 404
-    
-    # Get synonyms
-    cursor.execute('SELECT synonym FROM gene_synonyms WHERE gene_id = ?', (gene_id,))
-    synonyms = [row['synonym'] for row in cursor.fetchall()]
-    
-    # Get functional summary from NCBI RefSeq
-    cursor.execute('SELECT summary, source FROM gene_summaries WHERE gene_id = ?', (gene_id,))
-    summary_row = cursor.fetchone()
-    functional_summary = {
-        'text': summary_row['summary'],
-        'source': summary_row['source']
-    } if summary_row else None
-    
-    # Get trait associations (GWAS data)
-    cursor.execute('''
-        SELECT reported_trait, p_value, snp_id, risk_allele, odds_ratio, pubmed_id
-        FROM gene_traits
-        WHERE gene_id = ?
-        ORDER BY p_value ASC
-        LIMIT 20
-    ''', (gene_id,))
-    traits = [dict(row) for row in cursor.fetchall()]
-    
-    # Get count of total traits for this gene
-    cursor.execute('SELECT COUNT(*) as cnt FROM gene_traits WHERE gene_id = ?', (gene_id,))
-    trait_count = cursor.fetchone()['cnt']
-    
-    # Get constraint data (gnomAD)
-    cursor.execute('''
-        SELECT pli, loeuf, oe_lof, oe_mis, mis_z, gnomad_version
-        FROM gene_constraints
-        WHERE gene_id = ?
-        ORDER BY 
-            CASE gnomad_version 
-                WHEN 'v4.1' THEN 1 
-                WHEN 'v2.1.1' THEN 2 
-                ELSE 3 
-            END
-        LIMIT 1
-    ''', (gene_id,))
-    constraint_row = cursor.fetchone()
-    constraint = dict(constraint_row) if constraint_row else None
-    
-    # Get ClinVar summary for this gene
-    cursor.execute('''
-        SELECT pathogenic_alleles, uncertain_alleles, conflicting_alleles, 
-               total_alleles, gene_mim_number
-        FROM clinvar_gene_summary
-        WHERE gene_id = ?
-    ''', (gene_id,))
-    clinvar_summary_row = cursor.fetchone()
-    clinvar_summary = dict(clinvar_summary_row) if clinvar_summary_row else None
-    
-    # Get top pathogenic variants from ClinVar
-    cursor.execute('''
-        SELECT allele_id, variant_name, variant_type, clinical_significance,
-               review_status, phenotype_list, chromosome, start_pos, rs_id
-        FROM clinvar_variants
-        WHERE gene_id = ?
-        ORDER BY 
-            CASE review_status
-                WHEN 'practice guideline' THEN 1
-                WHEN 'reviewed by expert panel' THEN 2
-                WHEN 'criteria provided, multiple submitters, no conflicts' THEN 3
-                WHEN 'criteria provided, single submitter' THEN 4
-                ELSE 5
-            END,
-            clinical_significance
-        LIMIT 20
-    ''', (gene_id,))
-    clinvar_variants = [dict(row) for row in cursor.fetchall()]
-    
-    # Get Gene Ontology (GO) terms
-    cursor.execute('''
-        SELECT go_id, go_term, category
-        FROM gene_go_terms
-        WHERE gene_id = ?
-        ORDER BY category, go_term
-    ''', (gene_id,))
-    go_terms = [dict(row) for row in cursor.fetchall()]
-    
-    # Group GO terms by category
-    go_by_category = {
-        'Function': [],
-        'Process': [],
-        'Component': []
-    }
-    for term in go_terms:
-        cat = term['category']
-        if cat in go_by_category:
-            go_by_category[cat].append({
-                'go_id': term['go_id'],
-                'go_term': term['go_term']
-            })
-    
-    conn.close()
-    
+    try:
+        cursor = conn.cursor()
+
+        cursor.execute('''
+            SELECT g.*, s.common_name as species_name, s.name as species_scientific
+            FROM genes g
+            JOIN species s ON g.tax_id = s.tax_id
+            WHERE g.gene_id = ?
+        ''', (gene_id,))
+        gene = cursor.fetchone()
+
+        if not gene:
+            return jsonify({'error': 'Gene not found'}), 404
+
+        cursor.execute('SELECT synonym FROM gene_synonyms WHERE gene_id = ?', (gene_id,))
+        synonyms = [row['synonym'] for row in cursor.fetchall()]
+
+        cursor.execute('SELECT summary, source FROM gene_summaries WHERE gene_id = ?', (gene_id,))
+        summary_row = cursor.fetchone()
+        functional_summary = {
+            'text': summary_row['summary'],
+            'source': summary_row['source']
+        } if summary_row else None
+
+        trait_cols = {r[1] for r in cursor.execute('PRAGMA table_info(gene_traits)').fetchall()}
+        beta_expr = 'beta_coefficient' if 'beta_coefficient' in trait_cols else 'NULL AS beta_coefficient'
+        gws_expr = 'is_gws' if 'is_gws' in trait_cols else 'CASE WHEN p_value <= 5e-8 THEN 1 ELSE 0 END AS is_gws'
+        cursor.execute(f'''
+            SELECT reported_trait, p_value, snp_id, risk_allele, odds_ratio, {beta_expr}, {gws_expr}, pubmed_id
+            FROM gene_traits
+            WHERE gene_id = ?
+            ORDER BY p_value ASC
+            LIMIT 20
+        ''', (gene_id,))
+        traits = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute('SELECT COUNT(*) as cnt FROM gene_traits WHERE gene_id = ?', (gene_id,))
+        trait_count = cursor.fetchone()['cnt']
+
+        cursor.execute('''
+            SELECT pli, loeuf, oe_lof, oe_mis, mis_z, gnomad_version
+            FROM gene_constraints
+            WHERE gene_id = ?
+            ORDER BY
+                CASE gnomad_version
+                    WHEN 'v4.1' THEN 1
+                    WHEN 'v2.1.1' THEN 2
+                    ELSE 3
+                END
+            LIMIT 1
+        ''', (gene_id,))
+        constraint_row = cursor.fetchone()
+        constraint = dict(constraint_row) if constraint_row else None
+
+        cursor.execute('''
+            SELECT pathogenic_alleles, uncertain_alleles, conflicting_alleles,
+                   total_alleles, gene_mim_number
+            FROM clinvar_gene_summary
+            WHERE gene_id = ?
+        ''', (gene_id,))
+        clinvar_summary_row = cursor.fetchone()
+        clinvar_summary = dict(clinvar_summary_row) if clinvar_summary_row else None
+
+        cv_cols = {r[1] for r in cursor.execute('PRAGMA table_info(clinvar_variants)').fetchall()}
+        asm_filter = "AND (assembly = 'GRCh38' OR assembly IS NULL)" if 'assembly' in cv_cols else ''
+        cursor.execute(f'''
+            SELECT allele_id, variant_name, variant_type, clinical_significance,
+                   review_status, phenotype_list, chromosome, start_pos, rs_id
+            FROM clinvar_variants
+            WHERE gene_id = ? {asm_filter}
+            ORDER BY
+                CASE review_status
+                    WHEN 'practice guideline' THEN 1
+                    WHEN 'reviewed by expert panel' THEN 2
+                    WHEN 'criteria provided, multiple submitters, no conflicts' THEN 3
+                    WHEN 'criteria provided, single submitter' THEN 4
+                    ELSE 5
+                END,
+                clinical_significance
+            LIMIT 20
+        ''', (gene_id,))
+        clinvar_variants = [dict(row) for row in cursor.fetchall()]
+
+        go_by_category = {'Function': [], 'Process': [], 'Component': []}
+        has_go = cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='gene_go_terms'"
+        ).fetchone()
+        if has_go:
+            cursor.execute('''
+                SELECT go_id, go_term, category
+                FROM gene_go_terms
+                WHERE gene_id = ?
+                ORDER BY category, go_term
+            ''', (gene_id,))
+            for term in cursor.fetchall():
+                cat = term['category']
+                if cat in go_by_category:
+                    go_by_category[cat].append({
+                        'go_id': term['go_id'],
+                        'go_term': term['go_term']
+                    })
+    finally:
+        conn.close()
+
     result = dict(gene)
     result['synonyms'] = synonyms
     result['functional_summary'] = functional_summary
@@ -475,12 +487,57 @@ def list_chromosomes():
 
 @app.route('/chromosome/<chrom>/region')
 def chromosome_region(chrom):
-    """Get genes in a specific cytogenetic region (e.g., 1p22)."""
+    """Get genes in a specific cytogenetic region (e.g., p22 or 1p22)."""
     tax_id = request.args.get('species', 9606, type=int)
-    region = request.args.get('region', '')
-    
+    region = request.args.get('region', '').strip()
+
     conn = get_db()
-    cursor = conn.cursor()
+    try:
+        cursor = conn.cursor()
+        if region:
+            prefix = region if region.startswith(chrom) else f'{chrom}{region}'
+            cursor.execute('''
+                SELECT gene_id, symbol, name, map_location, description, gene_type
+                FROM genes
+                WHERE chromosome = ? AND tax_id = ? AND map_location LIKE ?
+                ORDER BY map_location
+                LIMIT 500
+            ''', (chrom, tax_id, f'{prefix}%'))
+        else:
+            cursor.execute('''
+                SELECT gene_id, symbol, name, map_location, description, gene_type
+                FROM genes
+                WHERE chromosome = ? AND tax_id = ?
+                ORDER BY map_location
+                LIMIT 500
+            ''', (chrom, tax_id))
+
+        genes = [dict(row) for row in cursor.fetchall()]
+    finally:
+        conn.close()
+
+    return jsonify({'chromosome': chrom, 'region': region, 'genes': genes, 'tax_id': tax_id})
+
+
+@app.route('/metadata')
+def dataset_metadata():
+    """Return provenance metadata for imported datasets when available."""
+    conn = get_db()
+    try:
+        cursor = conn.cursor()
+        has_table = cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='data_metadata'"
+        ).fetchone()
+        if not has_table:
+            return jsonify({'datasets': []})
+        rows = cursor.execute(
+            'SELECT dataset, source_file, source_version, row_count, sha256, imported_at, notes '
+            'FROM data_metadata ORDER BY dataset'
+        ).fetchall()
+        datasets = [dict(row) for row in rows]
+    finally:
+        conn.close()
+    return jsonify({'datasets': datasets})
 
 
 @app.route('/_admin/clear_cache', methods=['POST'])
@@ -496,28 +553,6 @@ def admin_clear_cache():
     except Exception:
         pass
     return jsonify({'status': 'ok'})
-    
-    if region:
-        cursor.execute('''
-            SELECT gene_id, symbol, name, map_location, description, gene_type
-            FROM genes
-            WHERE chromosome = ? AND tax_id = ? AND map_location LIKE ?
-            ORDER BY map_location
-            LIMIT 500
-        ''', (chrom, tax_id, f'{chrom}{region}%'))
-    else:
-        cursor.execute('''
-            SELECT gene_id, symbol, name, map_location, description, gene_type
-            FROM genes
-            WHERE chromosome = ? AND tax_id = ?
-            ORDER BY map_location
-            LIMIT 500
-        ''', (chrom, tax_id))
-    
-    genes = [dict(row) for row in cursor.fetchall()]
-    conn.close()
-    
-    return jsonify({'chromosome': chrom, 'region': region, 'genes': genes})
 
 
 if __name__ == '__main__':

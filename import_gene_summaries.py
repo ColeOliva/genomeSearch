@@ -3,13 +3,45 @@ Import gene functional summaries from NCBI.
 Downloads and imports detailed descriptions of gene function from RefSeq.
 """
 
+import datetime
 import gzip
+import hashlib
 import os
 import sqlite3
 
-DATA_DIR = os.path.join(os.path.dirname(__file__), 'data')
-DATABASE = os.path.join(DATA_DIR, 'genome.db')
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
+DATABASE = os.environ.get('GENOME_DB', os.path.join(DATA_DIR, 'genome.db'))
 SUMMARY_FILE = os.path.join(DATA_DIR, 'gene_summary.gz')
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b''):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def record_metadata(conn, dataset, source_file, version, row_count, notes=''):
+    conn.execute('''
+        CREATE TABLE IF NOT EXISTS data_metadata (
+            dataset TEXT PRIMARY KEY,
+            source_file TEXT,
+            source_version TEXT,
+            row_count INTEGER,
+            sha256 TEXT,
+            imported_at TEXT,
+            notes TEXT
+        )
+    ''')
+    digest = sha256_file(source_file) if os.path.exists(source_file) else None
+    now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    conn.execute('''
+        INSERT OR REPLACE INTO data_metadata
+            (dataset, source_file, source_version, row_count, sha256, imported_at, notes)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+    ''', (dataset, os.path.basename(source_file), version, row_count, digest, now, notes))
+    conn.commit()
 
 
 def create_table(conn):
@@ -98,6 +130,10 @@ def import_summaries(conn):
     print(f"\nImport complete!")
     print(f"  Imported: {imported:,} gene summaries")
     print(f"  Skipped: {skipped:,} (not in database or too short)")
+    record_metadata(
+        conn, 'gene_summaries', SUMMARY_FILE, 'latest', imported,
+        f'Skipped={skipped} (missing gene_id or summary len < 50)'
+    )
 
 
 def main():
@@ -109,6 +145,7 @@ def main():
         return
     
     conn = sqlite3.connect(DATABASE)
+    conn.execute('PRAGMA foreign_keys = ON')
     
     try:
         create_table(conn)

@@ -71,16 +71,12 @@ def main():
     
     for filename, url in CLINVAR_FILES.items():
         print(f"\n{filename}:")
-        filepath = download_file(url, filename)
-        
-        # Extract gzip files
-        if filepath.endswith('.gz'):
-            extract_gzip(filepath)
+        download_file(url, filename)
     
     print("\n" + "=" * 50)
     print("ClinVar download complete!")
     print("\nFiles downloaded to data/:")
-    print("  - variant_summary.txt (~2.5 GB uncompressed)")
+    print("  - variant_summary.txt.gz (kept compressed; streamed directly by import_clinvar.py)")
     print("  - gene_specific_summary.txt (~3.5 MB)")
     print("\nNext step: Run 'python import_clinvar.py' to import the data.")
 

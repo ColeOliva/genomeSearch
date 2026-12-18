@@ -11,6 +11,14 @@ data/*.db
 data/*.txt
 data/*.tsv
 data/*.zip
+data/*.rpt
+
+# Generated research outputs (reproducible via python -m research.<script>)
+results/*.csv
+results/*.png
+
+# Generated CI fixture DB (rebuilt by tests/fixtures/create_sample_db.py --force)
+tests/fixtures/sample.db
 
 # Testing
 .pytest_cache/

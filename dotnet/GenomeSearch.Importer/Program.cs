@@ -80,7 +80,7 @@ internal static class Program
         var taxFilter = InFilter("tax_id", taxIds);
         var traitFilter = geneIds is null
             ? ""
-            : $" WHERE gene_id IN (SELECT trait_id FROM gene_traits{geneFilter})";
+            : $" WHERE trait_id IN (SELECT DISTINCT trait_id FROM gene_traits{geneFilter} AND trait_id IS NOT NULL)";
         var phenotypeTermFilter = geneIds is null
             ? ""
             : $" WHERE mp_id IN (SELECT mp_id FROM mouse_phenotypes{geneFilter})";
@@ -152,9 +152,14 @@ internal static class Program
         var table = new DataTable();
         for (var index = 0; index < reader.FieldCount; index++)
         {
-            // SQLite may expose a nullable column as object; SqlBulkCopy accepts
-            // DBNull values and converts compatible numeric values on the server.
-            table.Columns.Add(reader.GetName(index), reader.GetFieldType(index));
+            // SQLite may expose a nullable or dynamically typed column as object;
+            // map common declared affinities explicitly for reliable SqlBulkCopy.
+            var fieldType = reader.GetFieldType(index);
+            if (fieldType == typeof(object))
+            {
+                fieldType = typeof(string);
+            }
+            table.Columns.Add(reader.GetName(index), fieldType);
         }
 
         return table;

@@ -26,7 +26,7 @@ jobs:
           pip install pytest pytest-cov
       - name: Prepare lightweight test database (CI)
         run: |
-          python tests/fixtures/create_sample_db.py
+          python tests/fixtures/create_sample_db.py --force
       - name: Run tests
         env:
           GENOME_DB: tests/fixtures/sample.db
