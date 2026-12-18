@@ -10,10 +10,10 @@ The platform integrates genomic annotations, disease associations, clinical vari
 ## Features
 
 - **Full-Text Search**: Search across 837,000+ genes using keywords, gene symbols, or biological terms
-- **GWAS Trait Associations**: Search by disease/trait names (e.g., "diabetes", "heart disease") with 1M+ gene-trait associations from the NHGRI-EBI GWAS Catalog
-- **ClinVar Pathogenic Variants**: Known disease-causing mutations with 700K+ pathogenic variants linked to conditions
-- **gnomAD Constraint Scores**: Population genetics data showing which genes are essential (pLI, LOEUF scores from 230K+ transcripts)
-- **Gene Ontology (GO) Annotations**: 2.8M+ GO term associations with filtering by Molecular Function, Biological Process, or Cellular Component
+- **GWAS Trait Associations**: Search by disease/trait names (e.g., "diabetes", "heart disease") with 1.19M+ deduplicated gene-trait associations (1.01M+ genome-wide significant at `p <= 5e-8`) from the NHGRI-EBI GWAS Catalog, with separated OR and beta coefficients
+- **ClinVar Pathogenic Variants**: Known disease-causing mutations with 324K+ single-assembly (GRCh38) pathogenic/likely pathogenic variants linked to conditions
+- **gnomAD Constraint Scores**: Canonical/MANE Select population genetics metrics (37K+ unique gene-level records across v4.1 and v2.1.1, including `lof.pLI` and `LOEUF`)
+- **Gene Ontology (GO) Annotations**: 2.69M+ GO term associations (427K+ human) with filtering by Molecular Function, Biological Process, or Cellular Component
 - **Functional Summaries**: 326K+ detailed gene function descriptions from NCBI RefSeq (e.g., "encodes a tumor suppressor protein")
 - **Multi-Species Support**: 15 model organisms including Human, Mouse, Zebrafish, Fruit fly, and more
 - **Advanced Filters**: Filter by species, chromosome, gene type, constraint status, clinical significance, and GO categories
@@ -34,21 +34,21 @@ Interactive karyotype showing all chromosomes with gene markers. Click any chrom
 
 | Species | Common Name | Genes |
 |---------|-------------|-------|
-| *Homo sapiens* | Human | 193,773 |
-| *Mus musculus* | Mouse | 112,256 |
+| *Homo sapiens* | Human | 193,789 |
+| *Mus musculus* | Mouse | 112,257 |
 | *Bos taurus* | Cattle | 57,271 |
-| *Danio rerio* | Zebrafish | 54,581 |
-| *Canis lupus familiaris* | Dog | 50,756 |
+| *Danio rerio* | Zebrafish | 54,582 |
+| *Canis lupus familiaris* | Dog | 50,757 |
 | *Rattus norvegicus* | Rat | 47,812 |
 | *Caenorhabditis elegans* | Roundworm | 46,927 |
-| *Sus scrofa* | Pig | 45,360 |
-| *Macaca mulatta* | Rhesus macaque | 44,894 |
-| *Pan troglodytes* | Chimpanzee | 41,953 |
-| *Felis catus* | Cat | 39,395 |
+| *Sus scrofa* | Pig | 45,366 |
+| *Macaca mulatta* | Rhesus macaque | 44,895 |
+| *Pan troglodytes* | Chimpanzee | 41,952 |
+| *Felis catus* | Cat | 39,394 |
 | *Arabidopsis thaliana* | Thale cress | 38,313 |
 | *Gallus gallus* | Chicken | 32,180 |
 | *Drosophila melanogaster* | Fruit fly | 25,079 |
-| *Saccharomyces cerevisiae* | Yeast | 6,478 |
+| *Saccharomyces cerevisiae S288C* | Yeast | 6,478 |
 
 ## Installation
 
@@ -115,19 +115,19 @@ Interactive karyotype showing all chromosomes with gene markers. Click any chrom
    ```bash
    python import_gwas.py
    ```
-   This adds 1M+ gene-trait associations to the database.
+   This adds 1.19M+ deduplicated gene-trait associations (1.01M+ GWS at `p <= 5e-8`).
 
 10. **Import gnomAD data** (optional, if downloaded)
     ```bash
     python import_gnomad.py
     ```
-    This adds 230K+ gene constraint records with pLI and LOEUF scores.
+    This adds 37K+ canonical/gene-level constraint records across v4.1 and v2.1.1.
 
 11. **Import ClinVar data** (optional, if downloaded)
     ```bash
     python import_clinvar.py
     ```
-    This adds 700K+ pathogenic variant records with clinical significance.
+    This adds 324K+ GRCh38 pathogenic/likely pathogenic variant records with clinical significance.
 
 12. **Start the application**
     ```bash
@@ -197,6 +197,8 @@ Research outputs are also tracked in `results/` and `archive_paradox/`.
 | `/gene/<gene_id>` | GET | Get gene details |
 | `/chromosomes?species=<tax_id>` | GET | List chromosomes for a species |
 | `/chromosome/<chrom>?species=<tax_id>` | GET | Get genes on a chromosome |
+| `/chromosome/<chrom>/region?species=<tax_id>&region=<band>` | GET | Get genes in a cytogenetic band region |
+| `/metadata` | GET | List provenance metadata for imported datasets |
 
 ## Running Tests
 ```bash
@@ -332,17 +334,17 @@ migration, importer, and App Service instructions.
 
 ## Performance
 
-- Database size: ~1.2 GB
-- 837,000+ genes indexed
-- 1.1M+ gene synonyms
-- 2.8M+ GO term associations
-- 326K+ gene functional summaries
-- 1.08M+ GWAS trait associations (40,689 unique traits)
-- 231K+ gnomAD constraint records
-- 700K+ ClinVar pathogenic variants
-- 92K+ genes with ClinVar annotations
-- 3,063 genes identified as essential (pLI > 0.9)
-- 30,840 human genes linked to diseases/traits
+- Database size: ~1.69 GB
+- 837,052 genes indexed across 15 species
+- 1.15M+ gene synonyms
+- 2.69M+ GO term associations (427K+ human)
+- 326,396 gene functional summaries
+- 1.19M+ deduplicated GWAS trait associations (1.01M+ GWS at `p <= 5e-8`; 41,855 reported traits / 16,099 EFO terms; 59,351 studies)
+- 37,106 canonical/gene-level gnomAD constraint records (18,169 v4.1 + 18,937 v2.1.1)
+- 324,472 ClinVar pathogenic/likely pathogenic variants (GRCh38 single-assembly)
+- 92,603 human genes with ClinVar summaries (11,016 with pathogenic alleles)
+- 3,138 genes identified as essential (`v4.1 pLI > 0.9`); 1,386 strongly constrained (`v4.1 LOEUF < 0.35`)
+- 31,579 human genes linked to GWAS traits
 - Search response: <100ms typical
 
 ## Contributing
