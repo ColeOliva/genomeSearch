@@ -149,6 +149,7 @@ def search():
     clinical = request.args.get('clinical', '').strip()
     gene_type = request.args.get('gene_type', '').strip()
     go_category = request.args.get('go_category', '').strip()
+    gws_only = request.args.get('gws_only', '').strip().lower() in ('1', 'true', 'yes')
     
     if not query:
         return jsonify({'results': [], 'query': query})
@@ -205,6 +206,9 @@ def search():
     elif clinical == 'disease':
         filters.append("(EXISTS (SELECT 1 FROM clinvar_gene_summary cv WHERE cv.gene_id = g.gene_id AND cv.pathogenic_alleles > 0) OR EXISTS (SELECT 1 FROM gene_traits gt WHERE gt.gene_id = g.gene_id))")
 
+    if gws_only:
+        filters.append("EXISTS (SELECT 1 FROM gene_traits gt WHERE gt.gene_id = g.gene_id AND gt.p_value IS NOT NULL AND gt.p_value <= 5e-8)")
+
     if gene_type == 'protein-coding':
         filters.append("g.gene_type = 'protein-coding'")
     elif gene_type == 'pseudo':
@@ -229,6 +233,8 @@ def search():
 
     # Build cache key including DB mtime and all filter params to avoid stale/incorrect hits
     cache_key = f"search:{db_mtime()}:{query}:{species}:{chromosome}:{constraint}:{clinical}:{gene_type}:{go_category}:{page}:{per_page}"
+    if gws_only:
+        cache_key += ":gws"
     cached = cache.get(cache_key)
     if cached is not None:
         return jsonify(cached)
@@ -339,8 +345,12 @@ def gene_detail(gene_id):
         cursor.execute('SELECT COUNT(*) as cnt FROM gene_traits WHERE gene_id = ?', (gene_id,))
         trait_count = cursor.fetchone()['cnt']
 
-        cursor.execute('''
-            SELECT pli, loeuf, oe_lof, oe_mis, mis_z, gnomad_version
+        gc_cols = {r[1] for r in cursor.execute('PRAGMA table_info(gene_constraints)').fetchall()}
+        mane_expr = 'is_mane_select' if 'is_mane_select' in gc_cols else '0 AS is_mane_select'
+        canon_expr = 'is_canonical' if 'is_canonical' in gc_cols else '0 AS is_canonical'
+        cursor.execute(f'''
+            SELECT pli, loeuf, oe_lof, oe_mis, mis_z, gnomad_version, transcript,
+                   {mane_expr}, {canon_expr}
             FROM gene_constraints
             WHERE gene_id = ?
             ORDER BY

@@ -479,6 +479,31 @@ class TestChromosomeDetailEndpoint:
         assert 'datasets' in data
         assert isinstance(data['datasets'], list)
 
+    def test_search_gws_only_filter(self, client):
+        """Test that gws_only=1 executes cleanly and returns matching genes."""
+        response = client.get('/search?q=cancer&species=9606&gws_only=1')
+        assert response.status_code == 200
+        data = json.loads(response.data)
+        assert 'results' in data
+        for row in data['results']:
+            assert row['trait_count'] >= 1
+
+    def test_gene_detail_includes_constraint_transcript_flags(self, client, db_path):
+        """Test that /gene/<id> exposes transcript, is_mane_select, and is_canonical."""
+        if is_sample_db():
+            pytest.skip("Sample DB does not store full constraint metadata")
+        conn = sqlite3.connect(db_path)
+        row = conn.execute(
+            "SELECT g.gene_id FROM genes g JOIN gene_constraints gc ON g.gene_id=gc.gene_id "
+            "WHERE g.tax_id=9606 AND g.symbol='JMJD1C' LIMIT 1"
+        ).fetchone()
+        conn.close()
+        assert row is not None
+        response = client.get(f'/gene/{row[0]}')
+        assert response.status_code == 200
+        c = json.loads(response.data)['constraint']
+        assert 'transcript' in c and 'is_mane_select' in c and 'is_canonical' in c
+
 
 class TestStaticFiles:
     """Tests for static file serving."""

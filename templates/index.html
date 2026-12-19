@@ -98,6 +98,12 @@
                             <option value="component">Cellular Component</option>
                         </select>
                     </div>
+                    <div class="filter-group filter-checkbox">
+                        <label for="filter-gws-only">
+                            <input type="checkbox" id="filter-gws-only">
+                            GWS only (p &le; 5&times;10<sup>&minus;8</sup>)
+                        </label>
+                    </div>
                     <button id="clear-filters" class="clear-filters-btn">Clear All</button>
                 </div>
             </div>
@@ -182,7 +188,8 @@
     </main>
 
     <footer>
-        <p>Data source: <a href="https://www.ncbi.nlm.nih.gov/gene" target="_blank">NCBI Gene Database</a></p>
+        <p>Data sources: <a href="https://www.ncbi.nlm.nih.gov/gene" target="_blank">NCBI Gene</a>, <a href="https://www.ebi.ac.uk/gwas/" target="_blank">GWAS Catalog</a>, <a href="https://gnomad.broadinstitute.org/" target="_blank">gnomAD</a>, <a href="https://www.ncbi.nlm.nih.gov/clinvar/" target="_blank">ClinVar</a></p>
+        <p id="metadata-footer" class="metadata-footer"></p>
     </footer>
 
     <script src="{{ url_for('static', filename='app.js') }}"></script>

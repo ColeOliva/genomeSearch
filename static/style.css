@@ -1675,3 +1675,72 @@ footer a {
         height: 100vh;
     }
 }
+
+/* Badges for GWAS significance, beta effect size, and canonical gnomAD transcripts */
+.filter-checkbox {
+    display: flex;
+    align-items: center;
+}
+
+.filter-checkbox label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    cursor: pointer;
+    font-size: 0.85rem;
+}
+
+.trait-gws-badge {
+    display: inline-block;
+    margin-left: 0.4rem;
+    padding: 0.08rem 0.38rem;
+    border-radius: 4px;
+    background: #dcfce7;
+    color: #166534;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    vertical-align: middle;
+}
+
+.trait-beta {
+    background: #eff6ff;
+    color: #1d4ed8;
+    padding: 0.1rem 0.4rem;
+    border-radius: 4px;
+    font-size: 0.78rem;
+    font-weight: 500;
+}
+
+.transcript-badge {
+    display: inline-block;
+    margin-left: 0.35rem;
+    padding: 0.05rem 0.4rem;
+    border-radius: 4px;
+    font-size: 0.7rem;
+    font-weight: 600;
+}
+
+.transcript-badge.mane {
+    background: #ede9fe;
+    color: #5b21b6;
+}
+
+.transcript-badge.canonical {
+    background: #e0f2fe;
+    color: #075985;
+}
+
+.transcript-id {
+    margin-left: 0.3rem;
+    color: var(--text-muted);
+    font-family: monospace;
+    font-size: 0.72rem;
+}
+
+.metadata-footer {
+    margin-top: 0.35rem;
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    opacity: 0.85;
+}

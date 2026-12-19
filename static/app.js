@@ -25,6 +25,7 @@ const filterConstraint = document.getElementById('filter-constraint');
 const filterClinical = document.getElementById('filter-clinical');
 const filterGeneType = document.getElementById('filter-gene-type');
 const filterGoCategory = document.getElementById('filter-go-category');
+const filterGwsOnly = document.getElementById('filter-gws-only');
 const clearFiltersBtn = document.getElementById('clear-filters');
 
 // Toggle filter panel
@@ -40,6 +41,7 @@ clearFiltersBtn.addEventListener('click', () => {
     filterClinical.value = '';
     filterGeneType.value = '';
     filterGoCategory.value = '';
+    if (filterGwsOnly) filterGwsOnly.checked = false;
     updateFilterIndicator();
     if (searchInput.value.trim()) {
         performSearch(searchInput.value);
@@ -49,7 +51,8 @@ clearFiltersBtn.addEventListener('click', () => {
 // Update filter indicator
 function updateFilterIndicator() {
     const hasFilters = filterChromosome.value || filterConstraint.value || 
-                       filterClinical.value || filterGeneType.value || filterGoCategory.value;
+                       filterClinical.value || filterGeneType.value || filterGoCategory.value ||
+                       (filterGwsOnly && filterGwsOnly.checked);
     toggleFiltersBtn.classList.toggle('has-filters', hasFilters);
 }
 
@@ -62,6 +65,14 @@ function updateFilterIndicator() {
         }
     });
 });
+if (filterGwsOnly) {
+    filterGwsOnly.addEventListener('change', () => {
+        updateFilterIndicator();
+        if (searchInput.value.trim()) {
+            performSearch(searchInput.value);
+        }
+    });
+}
 
 // Load species list on page load
 async function loadSpecies() {
@@ -90,6 +101,7 @@ async function performSearch(query, page = 1) {
     const clinical = filterClinical.value;
     const geneType = filterGeneType.value;
     const goCategory = filterGoCategory.value;
+    const gwsOnly = filterGwsOnly && filterGwsOnly.checked;
     
     resultsSection.classList.remove('hidden');
     // show loading only for first page
@@ -104,6 +116,7 @@ async function performSearch(query, page = 1) {
         if (clinical) url += `&clinical=${clinical}`;
         if (geneType) url += `&gene_type=${geneType}`;
         if (goCategory) url += `&go_category=${goCategory}`;
+        if (gwsOnly) url += `&gws_only=1`;
         url += `&page=${page}&per_page=${perPage}`;
         
         const response = await fetch(url);
@@ -249,17 +262,27 @@ async function showGeneDetail(geneId) {
                 <h3>🧬 Associated Traits/Diseases</h3>
                 <p class="traits-intro">${gene.trait_count} association${gene.trait_count > 1 ? 's' : ''} from GWAS studies</p>
                 <div class="traits-list">
-                    ${gene.traits.map(t => `
+                    ${gene.traits.map(t => {
+                        const isGws = t.is_gws === 1 || (t.p_value !== null && t.p_value <= 5e-8);
+                        const betaText = (t.beta_coefficient !== null && t.beta_coefficient !== undefined)
+                            ? `${t.beta_coefficient >= 0 ? '+' : ''}${Number(t.beta_coefficient).toFixed(3)}`
+                            : null;
+                        return `
                         <div class="trait-item">
-                            <div class="trait-name">${escapeHtml(t.reported_trait)}</div>
+                            <div class="trait-name">
+                                ${escapeHtml(t.reported_trait)}
+                                ${isGws ? '<span class="trait-gws-badge" title="Genome-wide significant (p <= 5e-8)">GWS</span>' : ''}
+                            </div>
                             <div class="trait-details">
                                 ${t.snp_id ? `<span class="trait-snp">${escapeHtml(t.snp_id)}</span>` : ''}
                                 ${t.p_value ? `<span class="trait-pvalue">p=${formatPValue(t.p_value)}</span>` : ''}
-                                ${t.odds_ratio ? `<span class="trait-or">OR: ${t.odds_ratio.toFixed(2)}</span>` : ''}
-                                ${t.pubmed_id ? `<a href="https://pubmed.ncbi.nlm.nih.gov/${t.pubmed_id}" target="_blank" class="trait-pubmed">📄 PubMed</a>` : ''}
+                                ${t.odds_ratio !== null && t.odds_ratio !== undefined ? `<span class="trait-or">OR: ${Number(t.odds_ratio).toFixed(2)}</span>` : ''}
+                                ${betaText !== null ? `<span class="trait-beta">&beta;: ${betaText}</span>` : ''}
+                                ${t.pubmed_id ? `<a href="https://pubmed.ncbi.nlm.nih.gov/${escapeHtml(t.pubmed_id)}" target="_blank" class="trait-pubmed">📄 PubMed</a>` : ''}
                             </div>
                         </div>
-                    `).join('')}
+                        `;
+                    }).join('')}
                 </div>
                 ${gene.trait_count > 20 ? `<p class="traits-more">Showing top 20 of ${gene.trait_count} associations (sorted by p-value)</p>` : ''}
             </div>
@@ -310,7 +333,11 @@ async function showGeneDetail(geneId) {
                 <p class="constraint-help">
                     <strong>pLI &gt; 0.9</strong>: Gene is likely essential (mutations cause disease)<br>
                     <strong>LOEUF &lt; 0.35</strong>: Gene is strongly constrained against loss-of-function variants<br>
-                    <small>Source: gnomAD ${c.gnomad_version}</small>
+                    <small>
+                        Source: gnomAD ${escapeHtml(c.gnomad_version || '')}
+                        ${c.is_mane_select ? '<span class="transcript-badge mane">MANE Select</span>' : (c.is_canonical ? '<span class="transcript-badge canonical">Canonical</span>' : '')}
+                        ${c.transcript ? `<span class="transcript-id">${escapeHtml(c.transcript)}</span>` : ''}
+                    </small>
                 </p>
             </div>
             `;
@@ -593,8 +620,27 @@ document.querySelectorAll('.hint').forEach(hint => {
     });
 });
 
-// Load species on page load
+// Load dataset provenance into footer
+async function loadMetadata() {
+    const el = document.getElementById('metadata-footer');
+    if (!el) return;
+    try {
+        const response = await fetch('/metadata');
+        if (!response.ok) return;
+        const data = await response.json();
+        if (!data.datasets || data.datasets.length === 0) return;
+        const summary = data.datasets
+            .map(d => `${d.dataset}: ${Number(d.row_count || 0).toLocaleString()}${d.source_version ? ` (${d.source_version})` : ''}`)
+            .join(' · ');
+        el.textContent = summary;
+    } catch (error) {
+        // Non-critical footer metadata
+    }
+}
+
+// Load species and dataset metadata on page load
 loadSpecies();
+loadMetadata();
 
 // Focus search input on load
 searchInput.focus();
@@ -1031,9 +1077,13 @@ function debounce(func, wait) {
     };
 }
 
-// Update the displayResults function to store results
+// Update the displayResults function to store results while preserving `append`
 const originalDisplayResults = displayResults;
-displayResults = function(results) {
-    storeSearchResults(results);
-    originalDisplayResults(results);
+displayResults = function(results, append = false) {
+    if (append) {
+        storeSearchResults(currentSearchResults.concat(results || []));
+    } else {
+        storeSearchResults(results || []);
+    }
+    originalDisplayResults(results, append);
 };

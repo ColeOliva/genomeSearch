@@ -95,3 +95,13 @@ def test_locus_collapsing_groups_nearby_and_band_genes():
     assert by_sym['PCDHA2']['locus_id'] == by_sym['PCDHA3']['locus_id'] == 'band:5q31.3'
     assert by_sym['PCDHA3']['is_locus_lead'] is True
     assert by_sym['PCDHA2']['is_locus_lead'] is False
+
+
+def test_parse_clinvar_phenotypes_strips_boilerplate_and_splits():
+    from research.clinvar_integration import parse_clinvar_phenotypes
+
+    raw = 'Cranioectodermal dysplasia 2|Short-rib thoracic dysplasia 7;Cranioectodermal dysplasia 2|not provided|Incidental Discovery|Inborn genetic diseases'
+    parsed = parse_clinvar_phenotypes(raw)
+    assert parsed == {'cranioectodermal dysplasia 2', 'short-rib thoracic dysplasia 7'}
+    assert parse_clinvar_phenotypes(None) == set()
+    assert parse_clinvar_phenotypes('not provided|not specified|-') == set()

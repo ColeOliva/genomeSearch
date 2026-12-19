@@ -185,7 +185,15 @@ Each gene shows:
 The Flask app uses `data/genome.db` by default; set `GENOME_DB` to use another
 database. The empty legacy database file previously at the repository root was
 removed; the app and data scripts use `data/genome.db`.
-Research outputs are also tracked in `results/` and `archive_paradox/`.
+Generated research outputs in `results/` are gitignored and reproduced via `python -m research.<script>` (see [research-scripts.md](docs/research-scripts.md)).
+
+## Research Pipeline Highlights
+
+The standalone analysis suite under `research/` computes the **Normalized Pleiotropy Index (NPI)** across `25,515` human genes (`3,690` independent loci after greedy ±500 kb clumping), integrates GRCh38 ClinVar Mendelian breadth, and evaluates human-only GO enrichment against a matched `GWS + gnomAD + GO` background (`M = 17,185`). Key results (see [research_paper_outline.md](research_paper_outline.md)):
+
+- **Out-of-sample ClinVar validation:** Top 100 GWAS-only NPI locus leads are **3.16×** more likely to carry GRCh38 pathogenic variants (`57.0%` vs `29.6%`, `p = 1.75e-08`; Top 1,000: `OR = 2.85×`, `p = 4.30e-41`).
+- **Multi-omic hub ranking:** Combining GWAS + ClinVar + gnomAD (`rho = 0.9885` vs GWAS-only) preserves `CFH`, `ATXN2`, `HNF1A`, `TRPS1`, and `ZFPM2` while elevating Mendelian hubs such as `TP53` (`#52 → #2`), `PTPN11` (`#77 → #8`), `CHD7` (`#234 → #15`), `TSC2`, and `FBN1`.
+- **Confounder-resistant enrichment:** Chromatin, nucleoplasm, transcription-factor, and synaptic terms survive strict locus collapsing and matched-background BH FDR; Bridge A's `homophilic cell-cell adhesion` hit is flagged as a single-locus `PCDHA*` cluster artifact (`loci = 1`).
 
 ## API Endpoints
 
