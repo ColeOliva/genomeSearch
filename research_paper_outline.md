@@ -49,10 +49,22 @@
   | 8 | `TRPS1` | 95.38 | 93.95 | 8 | 320 | 1.00000 | 0.114 |
   | 9 | `HNF1A` | 95.27 | 89.45 | 8 | 323 | 0.99433 | 0.477 |
   | 10 | `MYRF` | 95.02 | 92.33 | 8 | 289 | 1.00000 | 0.215 |
-* **Sensitivity & Constraint Separation (`n = 25,515` genes):**
-  * Spearman correlation vs Base NPI: `Sqrt` (`rho = 0.9984`), `NoScale` (`0.9965`), `D30` (`0.9857`), `D70` (`0.9837`), `LOEUF` (`0.9374`), `Domains` (`0.8959`), `RawOnly` (`0.8232`).
-  * Novel constrained candidates are highly stable: `FADS2` (`#2` base / `#6` LOEUF / `#3` raw), `JMJD1C` (`#3` / `#1` LOEUF / `#15` raw), `CELSR2` (`#7` / `#13` LOEUF / `#22` raw), `TCF7L2` (`#14` / `#59` LOEUF / `#115` raw).
+* **Sensitivity, Missense (`mis_z`) & Constraint Separation (`n = 25,515` genes):**
+  * Spearman correlation vs Base NPI: `Sqrt` (`rho = 0.9984`), `NoScale` (`0.9965`), `D30` (`0.9857`), `D70` (`0.9837`), `LoF+Mis` (`0.9755`), `LOEUF` (`0.9374`), `Domains` (`0.8959`), `RawOnly` (`0.8232`).
+  * Novel constrained candidates are highly stable: `FADS2` (`#2` base / `#2` LoF+Mis / `#6` LOEUF / `#3` raw), `JMJD1C` (`#3` / `#3` / `#1` LOEUF / `#15` raw), `CELSR2` (`#7` / `#7` / `#13` LOEUF / `#22` raw), `TCF7L2` (`#14` / `#14` / `#59` LOEUF / `#115` raw).
+  * **Missense-only blind spot quantified:** `96` missense-constrained, LoF-tolerant hubs (`pLI < 0.5`, `mis_z > 3.0`, `≥20` EFO traits) jump a **median `+2,320` ranks** under `LoF+Mis` (`ITPR3 #1,562→#183`, `INSR #3,132→#568`, `TTN #3,644→#622`, `PI4KA #4,560→#1,430`, `LRP4 #5,429→#1,786`).
   * Famous LoF-tolerant hubs drop dramatically under NPI: `APOE` (`#1` raw → `#752` base, `#264` LOEUF), `ABO` (`#2` raw → `#666` base, `#285` LOEUF), `SH2B3` (`#46` raw → `#896` base, `#414` LOEUF).
+* **Citation-Bias Control (`research/citation_bias.py`, `gene2pubmed.gz`: `163,285` human genes / `3.38M` citations):**
+  * Publication count correlates strongly with `mouse_mp_count` (`rho = 0.7467`), `clinvar_distinct_conditions` (`0.4737`), and `multi_omic_npi` (`0.4430`), and more weakly with `total_efo_traits` (`0.2814`).
+  * **Partial correlations controlling for `log1p(pubmed_count)` (`3,690` locus leads):**
+    * `GWAS NPI → ClinVar conditions`: raw `rho = 0.3052` → **partial `rho = -0.0293` (`p = 0.075`, NOT significant)** — honest finding showing ClinVar overlap is largely driven by study intensity.
+    * **`GWAS NPI → Mouse KO MP terms`:** raw `rho = 0.5162` → **partial `rho = 0.1187` (`p = 4.75e-13`)** (survives!).
+    * **`Multi-Omic NPI → Mouse KO MP terms`:** raw `rho = 0.5688` → **partial `rho = 0.1645` (`p = 8.48e-24`)** (survives!).
+  * **Top citation-adjusted hubs:** `MYRF` (`60` papers, `#7→#1`), `ZFPM2` (`122`, `#6→#2`), `CELSR2` (`93`, `#13→#3`), `KANSL1` (`91`, `#19→#4`), `CUX2` (`40`, `#75→#5`), `AUTS2` (`94`, `#28→#6`), `SLC24A3` (`24`, `#144→#8`), `NALF1` (`27`, `#134→#9`). Famous mega-studied genes drop (`TP53`: `20,413` papers, `#2→#495`; `APOE`: `5,646` papers, `#708→#3,238`).
+  * **`63/413` VUS-bottleneck genes have `≤50` PubMed papers** (led by `BICRAL` `28`, `TENM2` `36`, `TULP4` `36`, `RFX4` `29`, `BRPF3` `36`).
+* **Official EFO/MONDO Ontology Validation (`research/efo_mapping.py`, `data/efo.obo`: `305,318` names/synonyms, `84,689` parent links):**
+  * `13,507/14,688` (`92.0%`) unique EFO strings match in OBO; `2,297` (`15.6%`) map directly to the 8 domain roots (stricter than regex: `187` vs `595` genes at `8/8`).
+  * **Strong agreement:** Trait-level mean Jaccard = **`0.788`** (`n = 3,634`); gene-level domain breadth Spearman **`rho = 0.8408`** (`29,339` genes, mean Jaccard = **`0.601`**). Benchmark hubs agree at **Jaccard `0.88–1.00`** (`FADS2`, `ATXN2`, `ABO` = `1.00`; `CFH`, `JMJD1C`, `ZFPM2`, `CELSR2`, `TRPS1`, `HNF1A`, `TP53`, `APOE` = `0.88`).
 * **Global Functional Enrichment (Top 1,000 Independent Locus Leads; Matched `GWS + gnomAD + GO` Background `M = 17,185`, `N = 991`, `6,145` terms):**
   * **Process:** `GO:0045944` positive regulation of transcription by RNA pol II (`3.09×`, `q = 5.84e-43`), `GO:0006357` regulation of transcription by RNA pol II (`2.59×`, `q = 1.06e-35`), `GO:0045893` positive regulation of DNA-templated transcription (`3.21×`, `q = 1.51e-31`)
   * **Function:** `GO:0003700` DNA-binding transcription factor activity (`3.18×`, `q = 5.52e-29`), `GO:0000978` RNA pol II cis-regulatory region sequence-specific DNA binding (`2.55×`, `q = 2.30e-24`); generic `protein binding` falls to `1.16×` (`q = 7.38e-19`)
@@ -93,5 +105,5 @@
 5. [x] **LD/Locus Collapsing & Matched GO Enrichment:** Greedy ±500 kb clumping (`25,515` genes → `3,690` loci), `reported` vs `mapped` sensitivity check, matched `GWS + gnomAD + GO` background split across `Process`/`Function`/`Component`, and automatic cluster-artifact detection in Bridge A/B.
 6. [x] **ClinVar GRCh38 Integration & Cross-Validation:** Multi-Omic NPI (`45/20/10/25`), Fisher/MWU validation across `3,690` independent locus leads (`OR = 2.73–3.16×`), ablation plot (`results/clinvar_ablation_plot.png`).
 7. [x] **Normalized VUS-Bottleneck Analysis:** `413` constrained high-VUS / low-P/LP genes validated against tolerant high-VUS controls (`mouse mortality/embryo OR = 8.85×`, `results/vus_bottleneck_candidates.csv` & `results/vus_bottleneck_plot.png`).
-8. [ ] **EFO Hierarchy Mapping & Citation Control:** Replace keyword rules with official EFO ontology parents and control for `gene2pubmed` citation count and CDS length.
-9. [ ] **Biological Case Studies:** Literature validation for top Multi-Omic NPI hubs (`CFH`, `TP53`, `ATXN2`, `HNF1A`, `TRPS1`, `PTPN11`, `CHD7`, `TSC2`, `FBN1`) and VUS-bottleneck genes (`RLF`, `BICRAL`, `SUPT6H`, `MED1`, `USP34`, `TENM2`).
+8. [x] **Missense (`mis_z`), Citation-Bias (`gene2pubmed`), and EFO Ontology Validation:** `LoF+Mis` rescues `96` missense-only hubs (`+2,320` median rank); citation-bias control shows `NPI → Mouse KO` survives (`partial rho = 0.165`, `p = 8.48e-24`) while `GWAS NPI → ClinVar` does not (`partial rho = -0.029`, `p = 0.075`); official EFO/MONDO hierarchy validates regex domain breadth (`rho = 0.8408`, benchmark Jaccard `0.88–1.00`).
+9. [ ] **Biological Case Studies:** Literature validation for top under-studied hubs (`MYRF`, `ZFPM2`, `CELSR2`, `KANSL1`, `CUX2`, `AUTS2`) and VUS-bottleneck genes (`BICRAL`, `TENM2`, `TULP4`, `RFX4`, `RLF`, `SUPT6H`).

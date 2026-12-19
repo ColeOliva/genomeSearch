@@ -29,7 +29,9 @@ constraints, and GO annotations for each analysis.
 | `python -m research.domain_bridge_analysis` | `results/semantic_pleiotropy_hubs.csv` | `results/underrated_bridge_genes.csv`; summary to the console |
 | `python -m research.go_enrichment` | `results/npi_locus_collapsed.csv` (or `normalized_pleiotropy_index.csv`); human GO annotations | `results/go_enrichment_top1000_matched_split.csv`, `results/go_enrichment_top1000.csv`, and 3-panel `results/go_enrichment_top1000.png` (matched `GWS + gnomAD + GO` background, split by category with within-category BH FDR) |
 | `python -m research.bridge_go_enrichment` | `results/npi_with_loci.csv` (or `normalized_pleiotropy_index.csv`); GWAS-matched human GO Process annotations | Gene-level and locus-collapsed BH FDR enrichment with `[CLUSTER ARTIFACT]` flagging |
-| `python -m research.sensitivity_analysis` | `results/semantic_pleiotropy_hubs.csv`; canonical gene constraints in the database | Rank stability, LOEUF/baseline comparisons, and Spearman correlations to the console |
+| `python -m research.sensitivity_analysis` | `results/semantic_pleiotropy_hubs.csv`; canonical gene constraints in the database | Rank stability, `LOEUF`, `LoF+Mis` (`mis_z`), baseline comparisons, and Spearman correlations to the console |
+| `python -m research.citation_bias` | `pleiotropy_scores`, `gene_citations` (via `python -m etl.import_pubmed`), `mouse_phenotypes`, optional `vus_bottleneck_candidates.csv` | `results/citation_adjusted_npi.csv`, `results/citation_bias_plot.png`, raw & partial Spearman correlations controlling for `log1p(pubmed_count)` |
+| `python -m research.efo_mapping` | `data/efo.obo`; human GWS traits in the database | `results/efo_vs_regex_comparison.csv`, official EFO/MONDO/OBA DAG vs regex Jaccard & Spearman comparison |
 | `python -m research.mechanism_analysis` | Human GO annotations (`tax_id = 9606`) for a fixed set of five genes | `results/mechanism_go_analysis.csv` and a console summary |
 
 `find_pleiotropic_hubs` can run independently. The other scripts have the

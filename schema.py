@@ -314,6 +314,16 @@ def create_schema(conn):
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_pleiotropy_rank ON pleiotropy_scores(rank_multi_omic)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_pleiotropy_lead ON pleiotropy_scores(is_locus_lead)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_pleiotropy_domains ON pleiotropy_scores(combined_domain_count)')
+
+    # NCBI gene2pubmed citation counts (publication-bias control)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS gene_citations (
+            gene_id INTEGER PRIMARY KEY,
+            pubmed_count INTEGER NOT NULL DEFAULT 0,
+            FOREIGN KEY (gene_id) REFERENCES genes(gene_id)
+        )
+    ''')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_gene_citations_count ON gene_citations(pubmed_count)')
     
     conn.commit()
     print("Database schema created successfully.")

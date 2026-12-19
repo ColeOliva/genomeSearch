@@ -94,3 +94,17 @@ def test_vus_cohort_classifier_and_priority():
     high = compute_vus_priority(0.15, 0.85, 1000, True, True)
     low = compute_vus_priority(0.85, 0.15, 10, False, False)
     assert high > low
+
+
+def test_efo_dag_traversal_maps_ancestors():
+    from research.efo_mapping import build_domains_for_term
+
+    parents = {
+        'MONDO:T2D': {'MONDO:DIABETES'},
+        'MONDO:DIABETES': {'MONDO:0005066'},  # metabolic disease root
+        'MONDO:0005066': set(),
+        'UNMAPPED:1': {'UNMAPPED:2'},
+    }
+    memo = {}
+    assert 'Metabolic_and_Lipid' in build_domains_for_term('MONDO:T2D', parents, memo)
+    assert build_domains_for_term('UNMAPPED:1', parents, memo) == frozenset()
