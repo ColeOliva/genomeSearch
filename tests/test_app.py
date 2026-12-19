@@ -531,6 +531,9 @@ class TestChromosomeDetailEndpoint:
         detail = json.loads(client.get(f'/gene/{gid}').data)
         assert detail['pleiotropy'] is not None
         assert detail['pleiotropy']['rank_multi_omic'] == 1
+        assert isinstance(detail['pleiotropy']['locus_neighbors'], list)
+        assert len(detail['pleiotropy']['locus_neighbors']) > 0
+        assert all(n['gene_id'] != gid for n in detail['pleiotropy']['locus_neighbors'])
 
 
 class TestStaticFiles:

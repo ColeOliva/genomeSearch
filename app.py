@@ -452,7 +452,19 @@ def gene_detail(gene_id):
         ).fetchone()
         if has_pl:
             pl_row = cursor.execute('SELECT * FROM pleiotropy_scores WHERE gene_id = ?', (gene_id,)).fetchone()
-            pleiotropy = dict(pl_row) if pl_row else None
+            if pl_row:
+                pleiotropy = dict(pl_row)
+                if pleiotropy.get('locus_id'):
+                    nbr_rows = cursor.execute('''
+                        SELECT gene_id, symbol, multi_omic_npi, rank_multi_omic, is_locus_lead
+                        FROM pleiotropy_scores
+                        WHERE locus_id = ? AND gene_id != ?
+                        ORDER BY multi_omic_npi DESC
+                        LIMIT 12
+                    ''', (pleiotropy['locus_id'], gene_id)).fetchall()
+                    pleiotropy['locus_neighbors'] = [dict(r) for r in nbr_rows]
+                else:
+                    pleiotropy['locus_neighbors'] = []
     finally:
         conn.close()
 

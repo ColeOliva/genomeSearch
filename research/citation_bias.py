@@ -167,6 +167,34 @@ def run_citation_bias_analysis():
 
     print(f"Saved citation-adjusted table to {out_csv}")
 
+    # 6. Stress test: do Tier-1 GO enrichments survive using citation-adjusted top 1,000 locus leads?
+    from research.go_enrichment import CATEGORIES, _get_background_ids, _run_hypergeom_by_category
+
+    leads_cit = df[df['is_locus_lead'] == 1].sort_values('multi_omic_npi_resid', ascending=False)
+    top_cit_ids = set(leads_cit.head(1000)['gene_id'].astype(int).tolist())
+    conn = sqlite3.connect(DB_PATH)
+    go_df = pd.read_sql_query(
+        "SELECT g.gene_id, go.go_id, go.go_term, go.category "
+        "FROM gene_go_terms go JOIN genes g ON go.gene_id = g.gene_id WHERE g.tax_id = 9606",
+        conn,
+    )
+    matched_ids = _get_background_ids(conn, 'matched')
+    conn.close()
+
+    res_cit, M_cit, N_cit = _run_hypergeom_by_category(go_df, top_cit_ids, matched_ids, 'gene_id')
+    cit_go_csv = os.path.join(RESULTS_DIR, 'go_enrichment_citation_adjusted.csv')
+    res_cit.to_csv(cit_go_csv, index=False)
+    print(f"\n--- Citation-Adjusted GO Enrichment Stress Test (Top 1,000 Cit-Adj Locus Leads; M={M_cit:,}, N={N_cit:,}) ---")
+    for cat in CATEGORIES:
+        sub = res_cit[res_cit['category'] == cat].head(5)
+        print(f"  {cat}:")
+        for _, row in sub.iterrows():
+            print(
+                f"    - [{row['go_id']}] {row['go_term']} "
+                f"(bg={row['bg_count']}, k={row['top_count']}, fold={row['fold_enrichment']:.2f}x, q={row['q_value']:.2e})"
+            )
+    print(f"Saved citation-adjusted GO enrichment to {cit_go_csv}")
+
 
 if __name__ == '__main__':
     run_citation_bias_analysis()

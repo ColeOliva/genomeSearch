@@ -287,6 +287,18 @@ async function showGeneDetail(geneId) {
                 : '';
             const domTags = (pl.combined_domains || '').split(',').map(d => d.trim()).filter(Boolean)
                 .map(d => `<span class="npi-domain-tag">${escapeHtml(d.replace(/_/g, ' '))}</span>`).join('');
+            const neighbors = pl.locus_neighbors || [];
+            const neighborsHtml = neighbors.length > 0 ? `
+                <div class="locus-neighbors">
+                    <span class="locus-neighbors-label">Same ±500 kb locus (${pl.locus_size} genes):</span>
+                    ${neighbors.map(n => `
+                        <button type="button" class="locus-neighbor-chip${n.is_locus_lead ? ' is-lead' : ''}" data-neighbor-id="${n.gene_id}" title="Open ${escapeHtml(n.symbol)} (Multi-Omic NPI #${n.rank_multi_omic})">
+                            ${escapeHtml(n.symbol)} <small>${Number(n.multi_omic_npi || 0).toFixed(1)}${n.is_locus_lead ? ' ★' : ''}</small>
+                        </button>
+                    `).join('')}
+                    ${pl.locus_size - 1 > neighbors.length ? `<span class="locus-neighbors-more">+${pl.locus_size - 1 - neighbors.length} more</span>` : ''}
+                </div>
+            ` : '';
             pleiotropyHtml = `
             <div class="detail-section pleiotropy-section">
                 <h3>🏆 Multi-Omic Pleiotropy Index (NPI)</h3>
@@ -314,6 +326,7 @@ async function showGeneDetail(geneId) {
                     ${pl.locus_id ? ` &middot; Locus <code>${escapeHtml(pl.locus_id)}</code> (${pl.locus_size} gene${pl.locus_size === 1 ? '' : 's'})` : ''}
                 </p>
                 ${domTags ? `<div class="npi-domain-list">${domTags}</div>` : ''}
+                ${neighborsHtml}
             </div>
             `;
         }
@@ -607,6 +620,13 @@ async function showGeneDetail(geneId) {
                 ` : ''}
             </div>
         `;
+        // Wire clickable same-locus neighbor chips
+        detailContent.querySelectorAll('.locus-neighbor-chip[data-neighbor-id]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                showGeneDetail(btn.dataset.neighborId);
+            });
+        });
     } catch (error) {
         detailContent.innerHTML = '<p>Error loading gene details.</p>';
         console.error('Detail error:', error);

@@ -16,19 +16,30 @@ The platform integrates genomic annotations, disease associations, clinical vari
 - **Gene Ontology (GO) Annotations**: 2.69M+ GO term associations (427K+ human) with filtering by Molecular Function, Biological Process, or Cellular Component
 - **Functional Summaries**: 326K+ detailed gene function descriptions from NCBI RefSeq (e.g., "encodes a tumor suppressor protein")
 - **Multi-Species Support**: 15 model organisms including Human, Mouse, Zebrafish, Fruit fly, and more
-- **Advanced Filters**: Filter by species, chromosome, gene type, constraint status, clinical significance, and GO categories
+- **Multi-Omic NPI Explorer**: Integrated `MultiOmic_NPI` badges, `🏆 Top Multi-Omic Hubs` view, `sort=npi`, 4-component breakdown bar, and clickable same-±500 kb locus neighbor chips
+- **Advanced Filters**: Filter by species, chromosome, gene type, constraint status, clinical significance, `GWS only (p <= 5e-8)`, pleiotropy tier, and GO categories
 - **Chromosome Viewer**: Interactive karyotype view with zoomable chromosome ideograms
 - **Gene Localization**: Visualize gene positions on chromosomes with cytogenetic band locations
 - **External Links**: Direct links to NCBI, GeneCards, UniProt, OMIM, GWAS Catalog, gnomAD, and ClinVar
 - **Fast Performance**: SQLite with FTS5 full-text search for instant results
 
-## Screenshots
+## Key Figures
 
-### Search Interface
-Search for genes by keyword with species filtering and instant results.
+Generated from the audited `data/genome.db` and stored in `docs/figures/` so they render cleanly on GitHub (see full write-up in [docs/research_report.md](docs/research_report.md)):
 
-### Chromosome Viewer
-Interactive karyotype showing all chromosomes with gene markers. Click any chromosome to zoom in and explore individual genes.
+### How Progressive Statistical Controls Reshape Pleiotropy Rankings
+![Bump chart showing gene rank trajectories from raw GWAS traits to citation-adjusted NPI](docs/figures/rank_bump_chart.png)
+
+### Matched-Background Human GO Enrichment (Top 1,000 Independent Locus Leads)
+![3-panel human GO enrichment split by Process, Function, and Component](docs/figures/go_enrichment_top1000.png)
+
+### ClinVar VUS Bottleneck in Constrained Human Genes
+![ClinVar VUS bottleneck scatter and independent mouse/GWAS evidence chart](docs/figures/vus_bottleneck_plot.png)
+
+### Publication-Bias Control & Multi-Omic Integration
+![Multi-Omic NPI vs PubMed citation count and residualized top hubs](docs/figures/citation_bias_plot.png)
+
+![ClinVar GRCh38 Mendelian integration and ablation](docs/figures/clinvar_ablation_plot.png)
 
 ## Supported Species
 
@@ -129,9 +140,10 @@ Interactive karyotype showing all chromosomes with gene markers. Click any chrom
     ```
     This adds 324K+ GRCh38 pathogenic/likely pathogenic variant records with clinical significance.
 
-12. **Import gene summaries and Multi-Omic NPI scores** (optional)
+12. **Import gene summaries, PubMed citations, and Multi-Omic NPI scores** (optional)
     ```bash
     python -m etl.import_gene_summaries
+    python -m etl.import_pubmed
     python -m etl.import_pleiotropy
     python -m etl.rebuild_fts
     ```
@@ -182,7 +194,7 @@ Each gene shows:
 |------|----------|
 | Flask app | `app.py`, `schema.py`, `static/`, and `templates/` |
 | ETL pipeline | `etl/` (`download_*.py`, `import_*.py`, `build_database.py`, `rebuild_fts.py`, `paths.py`) |
-| Research analyses | `research/` (see [research script guide](docs/research-scripts.md)); reproducible outputs go to gitignored `results/` |
+| Research analyses | `research/` (see [research script guide](docs/research-scripts.md) and [research report](docs/research_report.md)); curated charts live in `docs/figures/`, reproducible outputs go to gitignored `results/` |
 | Archived analysis | Earlier paradox-gene scripts and their outputs in `archive_paradox/` |
 | Local data | Downloaded source files and the active SQLite database in `data/` |
 | Tests | `tests/`, with the sample database builder in `tests/fixtures/` |
@@ -197,7 +209,7 @@ Generated research outputs in `results/` are gitignored and reproduced via `pyth
 
 The standalone analysis suite under `research/` computes the **Normalized Pleiotropy Index (NPI)** across `25,515` human genes (`3,690` independent loci after greedy ±500 kb clumping), integrates GRCh38 ClinVar Mendelian breadth, validates domains against the official `EFO/MONDO/OBA` ontology DAG, and evaluates human-only GO enrichment against a matched `GWS + gnomAD + GO` background (`M = 17,185`). See the full write-up in [docs/research_report.md](docs/research_report.md) (and working outline in [research_paper_outline.md](research_paper_outline.md)):
 
-- **Controls that held:** Chromatin, nucleoplasm, transcription-factor, and synaptic GO terms survive strict locus collapsing and matched-background BH FDR; **NPI still predicts non-human mouse KO pleiotropy after controlling for PubMed citations** (`Multi-Omic NPI → Mouse MP`: raw `rho = 0.569`, **partial `rho = 0.165`, `p = 8.48e-24`**); official `EFO/MONDO/OBA` validates regex domain breadth (`rho = 0.841`, benchmark Jaccard `0.88–1.00`).
+- **Controls that held:** Chromatin, nucleoplasm, transcription-factor, and synaptic GO terms survive strict locus collapsing, matched-background BH FDR, **and** a citation-adjusted top-1,000 stress test (`TF activity 3.29×`, `chromatin 3.09×`, `RNA pol II 2.66×`, `glutamatergic synapse 3.15×`, `postsynaptic density 3.59×`). **NPI still predicts non-human mouse KO pleiotropy after controlling for PubMed citations** (`Multi-Omic NPI → Mouse MP`: raw `rho = 0.569`, **partial `rho = 0.165`, `p = 8.48e-24`**); official `EFO/MONDO/OBA` validates regex domain breadth (`rho = 0.841`, benchmark Jaccard `0.88–1.00`).
 - **Controls that attenuated or failed (reported honestly):** Raw `GWAS NPI → ClinVar` overlap (`OR = 2.85–3.16×`) **vanishes after controlling for `log1p(pubmed_count)`** (`raw rho = 0.305` → `partial rho = -0.029`, `p = 0.075`), so ClinVar is used as a complementary feature inside `MultiOmic_NPI` rather than citation-independent validation. Bridge A's `homophilic cell-cell adhesion` hit is flagged as a single-locus `PCDHA*` cluster artifact (`loci = 1`), and Bridge B has no significant terms.
 - **VUS Bottleneck (`413` genes):** Severely LoF-intolerant genes with `≥50` VUS, `VUS / total_alleles ≥ 0.50`, and `≤2` GRCh38 P/LP variants show **`8.85×`** higher odds of mouse mortality/embryonic lethality than tolerant high-VUS controls (`64.2%` vs `16.8%`, `p = 6.91e-89`), with `63/413` having `≤50` PubMed papers (`BICRAL`, `TENM2`, `TULP4`, `RFX4`, `BRPF3`).
 
@@ -300,17 +312,21 @@ Gene functional summaries are from [NCBI RefSeq](https://www.ncbi.nlm.nih.gov/re
 - `gene_summary.gz`: Detailed functional descriptions for 326K+ genes across all species
 
 Clinical variant data is from [ClinVar](https://www.ncbi.nlm.nih.gov/clinvar/) (NCBI):
-- `variant_summary.txt`: Pathogenic/likely pathogenic variants with clinical significance
+- `variant_summary.txt.gz`: GRCh38 pathogenic/likely pathogenic variants (streamed directly during import)
 - `gene_specific_summary.txt`: Gene-level summary of variant counts
+
+Publication-bias and ontology reference files:
+- `gene2pubmed.gz` ([NCBI Gene](https://ftp.ncbi.nlm.nih.gov/gene/DATA/)): human citation counts (`163,285` genes, `3.38M` citations)
+- `efo.obo` ([EBI EFO](https://github.com/EBISPOT/efo)): ontology hierarchy (`305K` term names/synonyms, `84.7K` parent links)
 
 Data is processed for 15 model organisms based on NCBI taxonomy IDs.
 
 ## Technology Stack
 
-- **Backend**: Python 3, Flask 3.0
+- **Backend**: Python 3, Flask 3.0 (plus optional incremental ASP.NET Core 10 / EF Core port in `dotnet/`)
 - **Database**: SQLite with FTS5 full-text search
+- **Research & Stats**: pandas, NumPy, SciPy, Matplotlib (`requirements-research.txt`)
 - **Frontend**: Vanilla JavaScript, CSS3
-- **Data**: NCBI Gene Database
 
 ## ASP.NET Core Port
 
@@ -360,6 +376,8 @@ migration, importer, and App Service instructions.
 - 92,603 human genes with ClinVar summaries (11,016 with pathogenic alleles)
 - 3,138 genes identified as essential (`v4.1 pLI > 0.9`); 1,386 strongly constrained (`v4.1 LOEUF < 0.35`)
 - 31,579 human genes linked to GWAS traits
+- 25,515 Multi-Omic NPI scores imported (`3,690` independent ±500 kb locus leads)
+- 163,285 human genes with `gene2pubmed` citation counts (`3.38M` citations)
 - Search response: <100ms typical
 
 ## Contributing

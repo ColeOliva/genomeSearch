@@ -10,7 +10,7 @@ This report integrates five large public bioinformatics resources—NCBI Gene/GO
 
 | Claim / Hypothesis | Result After Controls | Verdict |
 |---|---|---|
-| **Tier-1 enrichment:** Top pleiotropic genes enrich for chromatin, nucleoplasm, TF activity, and synaptic components | Tested on top `1,000` **locus-collapsed leads** against matched `GWS + gnomAD + GO` background (`M = 17,185`, BH FDR): RNA pol II transcription `3.09×` (`q = 5.84e-43`), TF activity `3.18×` (`q = 5.52e-29`), chromatin `3.00×` (`q = 1.16e-42`), glutamatergic synapse `3.26×` (`q = 1.53e-24`) | **Held** |
+| **Tier-1 enrichment:** Top pleiotropic genes enrich for chromatin, nucleoplasm, TF activity, and synaptic components | Survives **locus collapsing** + **matched background (`M = 17,185`)** + **citation-adjusted top 1,000 leads (`N = 913`)**: TF activity **`3.29×`** (`q = 8.20e-29`), chromatin **`3.09×`** (`q = 1.20e-41`), RNA pol II transcription **`2.66×`** (`q = 4.87e-35`), glutamatergic synapse **`3.15×`** (`q = 1.36e-20`), postsynaptic density **`3.59×`** (`q = 1.01e-12`) | **Held** *(citation-proof)* |
 | **Non-human biological validation:** NPI predicts mouse knockout phenotype breadth | Raw `Multi-Omic NPI → Mouse MP` `rho = 0.5688` → **partial `rho = 0.1645` (`p = 8.48e-24`)** after residualizing `log1p(pubmed_count)` (`GWAS NPI`: `0.5162` → **`0.1187`, `p = 4.75e-13`**) | **Held** *(attenuated by ~70%)* |
 | **VUS Bottleneck:** Constrained genes with high VUS ratios and ≤2 P/LP calls reflect classification lag | `413` genes (`LOEUF < 0.35`, `pLI > 0.9`, `≥50` VUS, `VUS / total_alleles ≥ 0.50`, `≤2` P/LP) vs `3,840` tolerant high-VUS controls: mouse mortality/embryo **`64.2%` vs `16.8%` (`OR = 8.85×`, `p = 6.91e-89`)**; `4.8×` fewer total alleles than established constrained genes (`med 151` vs `720`); `63/413` have `≤50` PubMed papers | **Held** |
 | **Domain ontology validity:** Word-boundary regex approximates official medical branches | Official `EFO/MONDO/OBA` DAG (`305,318` names, `84,689` edges): gene-level **`rho = 0.8408`** (`29,339` genes), trait-level mean Jaccard **`0.788`**, benchmark hub Jaccard **`0.88–1.00`** | **Held** |
@@ -118,7 +118,7 @@ Against the official `EFO/MONDO/OBA` DAG, `13,507/14,688` (`92.0%`) unique EFO s
 
 GWAS-only NPI is highly stable across weighting and transform variations (`n = 25,515`): `Sqrt` (`rho = 0.9984`), `NoScale` (`0.9965`), `D30` (`0.9857`), `D70` (`0.9837`), `LoF+Mis` (`0.9755`), `LOEUF` (`0.9374`), `Domains` (`0.8959`), `RawOnly` (`0.8232`). Adding ClinVar (`4,805` overlapping genes; `1,047` gain ≥1 domain) retains high global correlation (`rho = 0.9885`; ClinVar alone `rho = 0.2234`) while lifting Mendelian hubs including `TP53` (`#52→#2`), `PTPN11` (`#77→#8`), `CHD7` (`#234→#15`), `TSC2` (`#1422→#101`, `+1,321`), `FBN1` (`#986→#109`, `+877`), and `LMNA` (`#420→#36`, `+384`).
 
-![ClinVar GRCh38 Mendelian Integration & Ablation](../results/clinvar_ablation_plot.png)
+![ClinVar GRCh38 Mendelian Integration & Ablation](figures/clinvar_ablation_plot.png)
 
 In contrast, canonical gnomAD v4.1 `pLI` sharply deprioritizes LoF-tolerant common-variant mega-hubs: `APOE` (`#1` raw → `#752` GWAS NPI, `pLI = 0.00026`), `ABO` (`#2` → `#666`, `2.3e-6`), and `SH2B3` (`#46` → `#896`, `5.0e-15`). Sensitivity testing with `mis_z` (`LoF+Mis`) also exposes a real blind spot of LoF-only scoring: **`96` missense-constrained, LoF-tolerant hubs** (`pLI < 0.5`, `mis_z > 3.0`, `≥20` EFO traits) jump a **median `+2,320` ranks** (`ITPR3 #1,562→#183`, `INSR #3,132→#568`, `TTN #3,644→#622`, `PI4KA #4,560→#1,430`, `LRP4 #5,429→#1,786`).
 
@@ -136,9 +136,11 @@ Before citation adjustment, top GWAS-only NPI locus leads appear strongly enrich
 
 Residualizing `MultiOmic_NPI` on `log1p(pubmed_count)` elevates genuinely under-studied constrained loci to the top: **`MYRF`** (`60` papers, `#1`), **`ZFPM2`** (`122`, `#2`), **`CELSR2`** (`93`, `#3`), **`KANSL1`** (`91`, `#4`), **`CUX2`** (`40`, `#5`), **`AUTS2`** (`94`, `#6`), **`SCUBE3`** (`48`, `#7`), **`SLC24A3`** (`24`, `#8`), and **`NALF1`** (`27`, `#9`). Conversely, mega-studied genes drop (`TP53`: `20,413` papers, `#2→#495`; `APOE`: `5,646`, `#708→#3,238`).
 
-![Publication-Bias Control (NCBI gene2pubmed)](../results/citation_bias_plot.png)
+![Publication-Bias Control (NCBI gene2pubmed)](figures/citation_bias_plot.png)
 
-### 3.4 Tier-1 Functional Enrichment Holds; Tier-2 Bridges Collapse
+![How Progressive Statistical Controls Reshape Pleiotropy Rankings](figures/rank_bump_chart.png)
+
+### 3.4 Tier-1 Functional Enrichment Holds Even After Citation Adjustment; Tier-2 Bridges Collapse
 
 Evaluating the top `1,000` **independent locus leads** against the strict matched universe (`GWS + gnomAD + GO`, `M = 17,185`, `N = 991`, `6,145` tested terms) with within-category BH FDR confirms robust Tier-1 biological structure:
 
@@ -146,7 +148,14 @@ Evaluating the top `1,000` **independent locus leads** against the strict matche
 - **Molecular Function:** `DNA-binding transcription factor activity` (`GO:0003700`, `3.18×`, `q = 5.52e-29`), `RNA pol II cis-regulatory region sequence-specific DNA binding` (`GO:0000978`, `2.55×`, `q = 2.30e-24`), `DNA-binding transcription activator activity` (`GO:0001228`, `3.34×`, `q = 5.57e-20`). Generic `protein binding` attenuates to `1.16×` (`q = 7.38e-19`).
 - **Cellular Component:** `chromatin` (`GO:0000785`, `3.00×`, `q = 1.16e-42`), `nucleoplasm` (`GO:0005654`, `1.95×`, `q = 1.16e-42`), `nucleus` (`GO:0005634`, `1.59×`, `q = 9.17e-39`), alongside prominent neural/synaptic components: **`glutamatergic synapse`** (`GO:0098978`, `3.26×`, `q = 1.53e-24`) and **`postsynaptic density`** (`GO:0014069`, `3.65×`, `q = 1.58e-14`).
 
-![Human GO Enrichment by Category — Top 1,000 Locus-Collapsed Leads](../results/go_enrichment_top1000.png)
+**Citation-adjusted stress test (`Top 1,000` *citation-adjusted* locus leads; `M = 17,185`, `N = 913`):** Every major Tier-1 enrichment persists at virtually identical fold enrichment (`results/go_enrichment_citation_adjusted.csv`), ruling out publication-volume bias as the primary driver:
+- `GO:0003700` DNA-binding TF activity: `3.18×` → **`3.29×`** (`q = 8.20e-29`)
+- `GO:0000785` chromatin: `3.00×` → **`3.09×`** (`q = 1.20e-41`)
+- `GO:0006357` regulation of transcription by RNA pol II: `2.59×` → **`2.66×`** (`q = 4.87e-35`)
+- `GO:0098978` glutamatergic synapse: `3.26×` → **`3.15×`** (`q = 1.36e-20`)
+- `GO:0014069` postsynaptic density: `3.65×` → **`3.59×`** (`q = 1.01e-12`)
+
+![Human GO Enrichment by Category — Top 1,000 Locus-Collapsed Leads](figures/go_enrichment_top1000.png)
 
 In contrast, domain-specific 3-domain bridge hypotheses fail under rigorous control (`M = 16,175` GWAS-matched `GO Process`):
 - **Bridge A (`Brain-Heart-Immune`, `n = 39` genes → `3` independent loci):** All three gene-level hits (`homophilic cell-cell adhesion` `40.1×`, `nervous system development` `19.1×`, `cell adhesion` `16.8×`) are flagged `[CLUSTER ARTIFACT]` because all `12/12` genes belong to the single `PCDHA*` tandem cluster at `chr5:140.71Mb`. **`0` terms survive** locus collapsing.
@@ -169,14 +178,14 @@ Controlling for variant-submission volume (`VUS / total_alleles ≥ 0.50`) isola
 
 Among the `413` candidates, **`63` have `≤50` PubMed papers** (overall median `113` papers). Prominent under-studied priority genes include `BICRAL` (`28` papers, `LOEUF = 0.127`, `mis_z = 3.14`, `83.3%` VUS, `12` mouse MP terms), `TENM2` (`36`, `0.258`, `mis_z = 4.35`, `358` VUS / `85.9%`, `63` EFO traits), `TULP4` (`36`, `0.195`, `78.3%` VUS, `17` MP), `RFX4` (`29`, `0.178`, `mis_z = 3.80`, `84.2%` VUS, `54` EFO), and `BRPF3` (`36`, `0.256`, `mis_z = 4.32`, `86.4%` VUS), alongside higher-citation candidates `RLF` (`LOEUF = 0.087`, `86.4%` VUS), `SUPT6H` (`0.080`, `mis_z = 6.82`), `MED1` (`0.172`, `17` MP, `22` EFO), `USP34` (`0.152`, `71` EFO), and `PRKDC` (`0.183`, `2,651` VUS).
 
-![ClinVar VUS Bottleneck in Evolutionarily Constrained Human Genes](../results/vus_bottleneck_plot.png)
+![ClinVar VUS Bottleneck in Evolutionarily Constrained Human Genes](figures/vus_bottleneck_plot.png)
 
 ---
 
 ## 4. Discussion & Limitations
 
 1. **Auditing changes conclusions.** Fixing silent ETL defects and running strict negative controls altered *both* the top-ranked gene list (`CFH`/`ATXN2`/`ZFPM2`/`MYRF` vs old transcript-inflated artifacts) and the headline claims (dropping Bridge A/B and reframing ClinVar as an orthogonal feature rather than citation-independent validation).
-2. **Study-bias attenuation is real—not fatal.** Roughly 70% of the raw correlation between NPI and mouse knockout phenotypes reflects shared publication volume, yet a statistically strong residual (`partial rho = 0.165`, `p = 8.48e-24`) persists. Importantly, future iterations should test whether GO enrichment of *citation-adjusted* NPI leads retains the chromatin/transcription/synapse signature.
+2. **Study-bias attenuation is real—not fatal.** Roughly 70% of the raw correlation between NPI and mouse knockout phenotypes reflects shared publication volume, yet a statistically strong residual (`partial rho = 0.165`, `p = 8.48e-24`) persists—and **Tier-1 chromatin, transcription-factor, and synaptic GO enrichments survive essentially unchanged when re-run on citation-adjusted locus leads** (`3.09–3.59×`).
 3. **Remaining methodological limits:**
    - **Locus assignment:** Greedy ±500 kb clumping captures physical proximity well without chaining chromosomes, but true LD structure varies across populations and chromosomal regions (and `mapped` vs `reported` gene labels agree only moderately, `rho = 0.595`).
    - **Upstream extreme values:** `75` raw GWAS Catalog `odds_ratio` entries exceed `100` (including literal `inf` and `1.4e14`); downstream modeling should restrict to finite values and robust medians.
@@ -215,6 +224,7 @@ python -m research.bridge_go_enrichment
 python -m research.sensitivity_analysis
 python -m research.vus_bottleneck
 python -m research.citation_bias
+python -m research.bump_chart
 python -m research.efo_mapping
 
 # 4. Run integrity, API, and unit tests
