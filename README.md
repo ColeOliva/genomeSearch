@@ -206,6 +206,7 @@ The standalone analysis suite under `research/` computes the **Normalized Pleiot
 | `/chromosomes?species=<tax_id>` | GET | List chromosomes for a species |
 | `/chromosome/<chrom>?species=<tax_id>` | GET | Get genes on a chromosome |
 | `/chromosome/<chrom>/region?species=<tax_id>&region=<band>` | GET | Get genes in a cytogenetic band region |
+| `/pleiotropy/top?limit=<n>&leads_only=<0\|1>` | GET | List top Multi-Omic NPI hubs |
 | `/metadata` | GET | List provenance metadata for imported datasets |
 
 ## Running Tests

@@ -504,6 +504,34 @@ class TestChromosomeDetailEndpoint:
         c = json.loads(response.data)['constraint']
         assert 'transcript' in c and 'is_mane_select' in c and 'is_canonical' in c
 
+    def test_pleiotropy_top_and_sort(self, client):
+        """Test /pleiotropy/top endpoint, NPI sorting, and detail breakdown on full DB."""
+        if is_sample_db():
+            r = client.get('/pleiotropy/top?limit=10')
+            assert r.status_code == 200
+            assert json.loads(r.data)['results'] == []
+            return
+
+        r_top = client.get('/pleiotropy/top?limit=10&leads_only=1')
+        assert r_top.status_code == 200
+        top_data = json.loads(r_top.data)
+        assert len(top_data['results']) == 10
+        assert top_data['results'][0]['symbol'] == 'CFH'
+        assert all(row['is_locus_lead'] == 1 for row in top_data['results'])
+
+        r_sort = client.get('/search?q=cancer&species=9606&sort=npi&pleiotropy=top100')
+        assert r_sort.status_code == 200
+        sort_results = json.loads(r_sort.data)['results']
+        assert len(sort_results) > 0
+        scores = [row['multi_omic_npi'] for row in sort_results]
+        assert scores == sorted(scores, reverse=True)
+        assert all(row['rank_multi_omic'] <= 100 for row in sort_results)
+
+        gid = top_data['results'][0]['gene_id']
+        detail = json.loads(client.get(f'/gene/{gid}').data)
+        assert detail['pleiotropy'] is not None
+        assert detail['pleiotropy']['rank_multi_omic'] == 1
+
 
 class TestStaticFiles:
     """Tests for static file serving."""

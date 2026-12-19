@@ -184,6 +184,37 @@ def create_schema(conn):
             notes TEXT
         )
     ''')
+
+    # Multi-Omic Normalized Pleiotropy Index (GWAS + ClinVar GRCh38 + gnomAD)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS pleiotropy_scores (
+            gene_id INTEGER PRIMARY KEY,
+            symbol TEXT NOT NULL,
+            unique_domain_count INTEGER,
+            combined_domain_count INTEGER,
+            combined_domains TEXT,
+            total_efo_traits INTEGER,
+            total_raw_traits INTEGER,
+            clinvar_path_variants INTEGER DEFAULT 0,
+            clinvar_distinct_conditions INTEGER DEFAULT 0,
+            locus_id TEXT,
+            locus_size INTEGER,
+            is_locus_lead INTEGER DEFAULT 0,
+            gwas_npi REAL,
+            gwas_npi_loeuf REAL,
+            multi_omic_npi REAL,
+            multi_omic_npi_loeuf REAL,
+            multi_domain_score REAL,
+            multi_gwas_score REAL,
+            multi_clinvar_score REAL,
+            multi_constraint_score REAL,
+            rank_gwas_npi INTEGER,
+            rank_multi_omic INTEGER,
+            rank_shift INTEGER,
+            is_novel INTEGER DEFAULT 1,
+            FOREIGN KEY (gene_id) REFERENCES genes(gene_id)
+        )
+    ''')
     
     # ClinVar gene-level summary (pathogenic variant counts per gene)
     cursor.execute('''
@@ -279,6 +310,10 @@ def create_schema(conn):
     ''')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_mouse_phenotypes_gene ON mouse_phenotypes(gene_id)')
     cursor.execute('CREATE INDEX IF NOT EXISTS idx_mouse_phenotypes_mp ON mouse_phenotypes(mp_id)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_pleiotropy_multi ON pleiotropy_scores(multi_omic_npi)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_pleiotropy_rank ON pleiotropy_scores(rank_multi_omic)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_pleiotropy_lead ON pleiotropy_scores(is_locus_lead)')
+    cursor.execute('CREATE INDEX IF NOT EXISTS idx_pleiotropy_domains ON pleiotropy_scores(combined_domain_count)')
     
     conn.commit()
     print("Database schema created successfully.")

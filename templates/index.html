@@ -98,6 +98,23 @@
                             <option value="component">Cellular Component</option>
                         </select>
                     </div>
+                    <div class="filter-group">
+                        <label>Pleiotropy (NPI):</label>
+                        <select id="filter-pleiotropy">
+                            <option value="">Any</option>
+                            <option value="top100">Top 100 Multi-Omic</option>
+                            <option value="top1000">Top 1,000 Multi-Omic</option>
+                            <option value="leads">Independent locus leads</option>
+                            <option value="multidomain">&ge;5 Medical domains</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label>Sort:</label>
+                        <select id="filter-sort">
+                            <option value="relevance">Relevance</option>
+                            <option value="npi">Multi-Omic NPI (high &rarr; low)</option>
+                        </select>
+                    </div>
                     <div class="filter-group filter-checkbox">
                         <label for="filter-gws-only">
                             <input type="checkbox" id="filter-gws-only">
@@ -113,6 +130,7 @@
                 <a href="#" class="hint">breast cancer</a>, 
                 <a href="#" class="hint">insulin</a>,
                 <a href="#" class="hint">eye color</a>
+                <button id="top-hubs-btn" class="top-hubs-btn" type="button">🏆 Top Multi-Omic Hubs</button>
             </div>
         </section>
 

@@ -25,7 +25,10 @@ const filterConstraint = document.getElementById('filter-constraint');
 const filterClinical = document.getElementById('filter-clinical');
 const filterGeneType = document.getElementById('filter-gene-type');
 const filterGoCategory = document.getElementById('filter-go-category');
+const filterPleiotropy = document.getElementById('filter-pleiotropy');
+const filterSort = document.getElementById('filter-sort');
 const filterGwsOnly = document.getElementById('filter-gws-only');
+const topHubsBtn = document.getElementById('top-hubs-btn');
 const clearFiltersBtn = document.getElementById('clear-filters');
 
 // Toggle filter panel
@@ -41,6 +44,8 @@ clearFiltersBtn.addEventListener('click', () => {
     filterClinical.value = '';
     filterGeneType.value = '';
     filterGoCategory.value = '';
+    if (filterPleiotropy) filterPleiotropy.value = '';
+    if (filterSort) filterSort.value = 'relevance';
     if (filterGwsOnly) filterGwsOnly.checked = false;
     updateFilterIndicator();
     if (searchInput.value.trim()) {
@@ -52,12 +57,15 @@ clearFiltersBtn.addEventListener('click', () => {
 function updateFilterIndicator() {
     const hasFilters = filterChromosome.value || filterConstraint.value || 
                        filterClinical.value || filterGeneType.value || filterGoCategory.value ||
+                       (filterPleiotropy && filterPleiotropy.value) ||
+                       (filterSort && filterSort.value !== 'relevance') ||
                        (filterGwsOnly && filterGwsOnly.checked);
     toggleFiltersBtn.classList.toggle('has-filters', hasFilters);
 }
 
 // Re-search when filters change
-[filterChromosome, filterConstraint, filterClinical, filterGeneType, filterGoCategory].forEach(el => {
+[filterChromosome, filterConstraint, filterClinical, filterGeneType, filterGoCategory, filterPleiotropy, filterSort].forEach(el => {
+    if (!el) return;
     el.addEventListener('change', () => {
         updateFilterIndicator();
         if (searchInput.value.trim()) {
@@ -101,6 +109,8 @@ async function performSearch(query, page = 1) {
     const clinical = filterClinical.value;
     const geneType = filterGeneType.value;
     const goCategory = filterGoCategory.value;
+    const pleiotropy = filterPleiotropy ? filterPleiotropy.value : '';
+    const sort = filterSort ? filterSort.value : 'relevance';
     const gwsOnly = filterGwsOnly && filterGwsOnly.checked;
     
     resultsSection.classList.remove('hidden');
@@ -116,6 +126,8 @@ async function performSearch(query, page = 1) {
         if (clinical) url += `&clinical=${clinical}`;
         if (geneType) url += `&gene_type=${geneType}`;
         if (goCategory) url += `&go_category=${goCategory}`;
+        if (pleiotropy) url += `&pleiotropy=${pleiotropy}`;
+        if (sort && sort !== 'relevance') url += `&sort=${sort}`;
         if (gwsOnly) url += `&gws_only=1`;
         url += `&page=${page}&per_page=${perPage}`;
         
@@ -190,12 +202,19 @@ function displayResults(results, append = false) {
         if (gene.has_gwas) {
             gwasBadge = `<span class="gwas-badge" title="This gene has GWAS associations">GWAS</span>`;
         }
+        // Multi-Omic NPI badge
+        let npiBadge = '';
+        if (gene.multi_omic_npi !== null && gene.multi_omic_npi !== undefined) {
+            const leadPill = gene.is_locus_lead ? ' <span class="npi-lead-dot" title="Independent ±500 kb locus lead">LEAD</span>' : '';
+            npiBadge = `<span class="npi-badge" title="Multi-Omic NPI: ${Number(gene.multi_omic_npi).toFixed(2)} (Rank #${gene.rank_multi_omic}, ${gene.combined_domain_count || 0}/8 domains)">NPI #${gene.rank_multi_omic} · ${Number(gene.multi_omic_npi).toFixed(1)}${leadPill}</span>`;
+        }
         
         return `
         <div class="gene-card" data-gene-id="${gene.gene_id}">
             <div class="gene-header">
                 <span class="gene-symbol">${escapeHtml(gene.symbol)}</span>
                 <span class="gene-name">${escapeHtml(gene.name || '')}</span>
+                ${npiBadge}
                 ${constraintBadge}
                 ${clinvarBadge}
                 ${gnomadBadge}
@@ -254,6 +273,51 @@ async function showGeneDetail(geneId) {
             return;
         }
         
+        // Build Multi-Omic Pleiotropy Index section HTML
+        let pleiotropyHtml = '';
+        if (gene.pleiotropy) {
+            const pl = gene.pleiotropy;
+            const dPct = Math.max(0, Math.min(100, Number(pl.multi_domain_score || 0)));
+            const gPct = Math.max(0, Math.min(100, Number(pl.multi_gwas_score || 0)));
+            const cPct = Math.max(0, Math.min(100, Number(pl.multi_clinvar_score || 0)));
+            const kPct = Math.max(0, Math.min(100, Number(pl.multi_constraint_score || 0)));
+            const shift = Number(pl.rank_shift || 0);
+            const shiftHtml = shift !== 0
+                ? `<span class="npi-shift ${shift > 0 ? 'up' : 'down'}" title="Rank change vs GWAS-only NPI (#${pl.rank_gwas_npi})">${shift > 0 ? '▲ +' : '▼ '}${shift} vs GWAS-only</span>`
+                : '';
+            const domTags = (pl.combined_domains || '').split(',').map(d => d.trim()).filter(Boolean)
+                .map(d => `<span class="npi-domain-tag">${escapeHtml(d.replace(/_/g, ' '))}</span>`).join('');
+            pleiotropyHtml = `
+            <div class="detail-section pleiotropy-section">
+                <h3>🏆 Multi-Omic Pleiotropy Index (NPI)</h3>
+                <div class="npi-headline">
+                    <span class="npi-big-score">${Number(pl.multi_omic_npi || 0).toFixed(2)}</span>
+                    <span class="npi-rank-label">Rank <strong>#${pl.rank_multi_omic}</strong> / 25,515</span>
+                    ${shiftHtml}
+                    ${pl.is_locus_lead ? '<span class="npi-lead-badge">Locus Lead</span>' : ''}
+                </div>
+                <div class="npi-bar" title="Domains ${dPct.toFixed(1)} + GWAS ${gPct.toFixed(1)} + ClinVar ${cPct.toFixed(1)} + Constraint ${kPct.toFixed(1)}">
+                    <div class="npi-seg dom" style="width:${dPct}%"></div>
+                    <div class="npi-seg gwas" style="width:${gPct}%"></div>
+                    <div class="npi-seg cv" style="width:${cPct}%"></div>
+                    <div class="npi-seg con" style="width:${kPct}%"></div>
+                </div>
+                <div class="npi-legend">
+                    <span><i class="dot dom"></i>Domains ${dPct.toFixed(1)}/45</span>
+                    <span><i class="dot gwas"></i>GWAS ${gPct.toFixed(1)}/20</span>
+                    <span><i class="dot cv"></i>ClinVar ${cPct.toFixed(1)}/10</span>
+                    <span><i class="dot con"></i>Constraint ${kPct.toFixed(1)}/25</span>
+                </div>
+                <p class="npi-meta-line">
+                    ${pl.combined_domain_count}/8 medical domains &middot; ${Number(pl.total_efo_traits || 0).toLocaleString()} EFO traits &middot;
+                    ${Number(pl.clinvar_distinct_conditions || 0).toLocaleString()} ClinVar conditions
+                    ${pl.locus_id ? ` &middot; Locus <code>${escapeHtml(pl.locus_id)}</code> (${pl.locus_size} gene${pl.locus_size === 1 ? '' : 's'})` : ''}
+                </p>
+                ${domTags ? `<div class="npi-domain-list">${domTags}</div>` : ''}
+            </div>
+            `;
+        }
+
         // Build traits section HTML
         let traitsHtml = '';
         if (gene.traits && gene.traits.length > 0) {
@@ -490,6 +554,7 @@ async function showGeneDetail(geneId) {
             </div>
             ` : ''}
             
+            ${pleiotropyHtml}
             ${constraintHtml}
             
             ${clinvarHtml}
@@ -636,6 +701,27 @@ async function loadMetadata() {
     } catch (error) {
         // Non-critical footer metadata
     }
+}
+
+// Top Multi-Omic Hubs shortcut
+async function loadTopHubs() {
+    resultsSection.classList.remove('hidden');
+    resultsList.innerHTML = '<div class="loading">Loading top hubs</div>';
+    queryDisplay.textContent = 'Top Multi-Omic Hubs (independent loci)';
+    try {
+        const response = await fetch('/pleiotropy/top?limit=25&leads_only=1');
+        const data = await response.json();
+        totalResults = data.total || 0;
+        currentPage = 1;
+        displayResults(data.results || [], false);
+        const existing = document.getElementById('load-more-btn');
+        if (existing) existing.remove();
+    } catch (error) {
+        resultsList.innerHTML = '<p class="error">Error loading top pleiotropic hubs.</p>';
+    }
+}
+if (topHubsBtn) {
+    topHubsBtn.addEventListener('click', loadTopHubs);
 }
 
 // Load species and dataset metadata on page load

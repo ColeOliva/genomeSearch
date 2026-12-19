@@ -150,6 +150,8 @@ def search():
     gene_type = request.args.get('gene_type', '').strip()
     go_category = request.args.get('go_category', '').strip()
     gws_only = request.args.get('gws_only', '').strip().lower() in ('1', 'true', 'yes')
+    pleiotropy_filter = request.args.get('pleiotropy', '').strip().lower()
+    sort_by = request.args.get('sort', 'relevance').strip().lower()
     
     if not query:
         return jsonify({'results': [], 'query': query})
@@ -235,12 +237,42 @@ def search():
     cache_key = f"search:{db_mtime()}:{query}:{species}:{chromosome}:{constraint}:{clinical}:{gene_type}:{go_category}:{page}:{per_page}"
     if gws_only:
         cache_key += ":gws"
+    if pleiotropy_filter:
+        cache_key += f":pl={pleiotropy_filter}"
+    if sort_by and sort_by != 'relevance':
+        cache_key += f":sort={sort_by}"
     cached = cache.get(cache_key)
     if cached is not None:
         return jsonify(cached)
 
     conn = get_db()
     cursor = conn.cursor()
+    has_pleiotropy = cursor.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pleiotropy_scores'"
+    ).fetchone() is not None
+    if has_pleiotropy and pleiotropy_filter:
+        if pleiotropy_filter == 'top100':
+            filters.append("EXISTS (SELECT 1 FROM pleiotropy_scores ps WHERE ps.gene_id = g.gene_id AND ps.rank_multi_omic <= 100)")
+        elif pleiotropy_filter == 'top1000':
+            filters.append("EXISTS (SELECT 1 FROM pleiotropy_scores ps WHERE ps.gene_id = g.gene_id AND ps.rank_multi_omic <= 1000)")
+        elif pleiotropy_filter == 'leads':
+            filters.append("EXISTS (SELECT 1 FROM pleiotropy_scores ps WHERE ps.gene_id = g.gene_id AND ps.is_locus_lead = 1)")
+        elif pleiotropy_filter == 'multidomain':
+            filters.append("EXISTS (SELECT 1 FROM pleiotropy_scores ps WHERE ps.gene_id = g.gene_id AND ps.combined_domain_count >= 5)")
+        where_clause = "gene_fts MATCH ? AND " + " AND ".join(filters)
+
+    pleiotropy_join = "LEFT JOIN pleiotropy_scores ps ON ps.gene_id = g.gene_id" if has_pleiotropy else ""
+    pleiotropy_cols = (
+        "ps.multi_omic_npi, ps.rank_multi_omic, ps.combined_domain_count, ps.is_locus_lead, ps.locus_size"
+        if has_pleiotropy
+        else "NULL as multi_omic_npi, NULL as rank_multi_omic, NULL as combined_domain_count, NULL as is_locus_lead, NULL as locus_size"
+    )
+    order_sql = (
+        "COALESCE(ps.multi_omic_npi, -1) DESC, rank"
+        if (has_pleiotropy and sort_by == 'npi')
+        else "rank"
+    )
+
     total = 0
     try:
         # Count total matching rows
@@ -263,12 +295,14 @@ def search():
                     ORDER BY CASE gc.gnomad_version WHEN 'v4.1' THEN 1 WHEN 'v2.1.1' THEN 2 ELSE 3 END LIMIT 1) as loeuf,
                    (EXISTS (SELECT 1 FROM gene_summaries gs WHERE gs.gene_id = g.gene_id)) as has_summary,
                    (EXISTS (SELECT 1 FROM gene_traits gt WHERE gt.gene_id = g.gene_id)) as has_gwas,
-                   (SELECT MAX(pathogenic_alleles) FROM clinvar_gene_summary cv WHERE cv.gene_id = g.gene_id) as clinvar_pathogenic
+                   (SELECT MAX(pathogenic_alleles) FROM clinvar_gene_summary cv WHERE cv.gene_id = g.gene_id) as clinvar_pathogenic,
+                   {pleiotropy_cols}
             FROM gene_fts
             JOIN genes g ON gene_fts.gene_id = g.gene_id
             JOIN species s ON g.tax_id = s.tax_id
+            {pleiotropy_join}
             WHERE {where_clause}
-            ORDER BY rank
+            ORDER BY {order_sql}
             LIMIT ? OFFSET ?
         ''', params_main)
 
@@ -411,6 +445,14 @@ def gene_detail(gene_id):
                         'go_id': term['go_id'],
                         'go_term': term['go_term']
                     })
+
+        pleiotropy = None
+        has_pl = cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pleiotropy_scores'"
+        ).fetchone()
+        if has_pl:
+            pl_row = cursor.execute('SELECT * FROM pleiotropy_scores WHERE gene_id = ?', (gene_id,)).fetchone()
+            pleiotropy = dict(pl_row) if pl_row else None
     finally:
         conn.close()
 
@@ -423,6 +465,7 @@ def gene_detail(gene_id):
     result['clinvar_summary'] = clinvar_summary
     result['clinvar_variants'] = clinvar_variants
     result['go_terms'] = go_by_category
+    result['pleiotropy'] = pleiotropy
     return jsonify(result)
 
 
@@ -527,6 +570,53 @@ def chromosome_region(chrom):
         conn.close()
 
     return jsonify({'chromosome': chrom, 'region': region, 'genes': genes, 'tax_id': tax_id})
+
+
+@app.route('/pleiotropy/top')
+def top_pleiotropy_hubs():
+    """Return top Multi-Omic NPI genes (optionally restricted to independent locus leads)."""
+    try:
+        limit = min(max(int(request.args.get('limit', 25)), 1), 100)
+    except ValueError:
+        return jsonify({'error': 'Invalid limit parameter'}), 400
+    leads_only = request.args.get('leads_only', '1').strip().lower() not in ('0', 'false', 'no')
+
+    conn = get_db()
+    try:
+        cursor = conn.cursor()
+        has_pl = cursor.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='pleiotropy_scores'"
+        ).fetchone()
+        if not has_pl:
+            return jsonify({'results': [], 'total': 0})
+
+        lead_where = "WHERE ps.is_locus_lead = 1" if leads_only else ""
+        rows = cursor.execute(f'''
+            SELECT g.gene_id, g.tax_id, g.symbol, g.name, g.chromosome,
+                   g.map_location, g.description, g.gene_type,
+                   s.common_name as species_name,
+                   ps.total_efo_traits as trait_count,
+                   (SELECT gc.pli FROM gene_constraints gc WHERE gc.gene_id = g.gene_id
+                    ORDER BY CASE gc.gnomad_version WHEN 'v4.1' THEN 1 WHEN 'v2.1.1' THEN 2 ELSE 3 END LIMIT 1) as pli,
+                   (SELECT gc.loeuf FROM gene_constraints gc WHERE gc.gene_id = g.gene_id
+                    ORDER BY CASE gc.gnomad_version WHEN 'v4.1' THEN 1 WHEN 'v2.1.1' THEN 2 ELSE 3 END LIMIT 1) as loeuf,
+                   (EXISTS (SELECT 1 FROM gene_summaries gs WHERE gs.gene_id = g.gene_id)) as has_summary,
+                   1 as has_gwas,
+                   (SELECT MAX(pathogenic_alleles) FROM clinvar_gene_summary cv WHERE cv.gene_id = g.gene_id) as clinvar_pathogenic,
+                   ps.multi_omic_npi, ps.rank_multi_omic, ps.combined_domain_count,
+                   ps.is_locus_lead, ps.locus_size, ps.clinvar_distinct_conditions
+            FROM pleiotropy_scores ps
+            JOIN genes g ON ps.gene_id = g.gene_id
+            JOIN species s ON g.tax_id = s.tax_id
+            {lead_where}
+            ORDER BY ps.multi_omic_npi DESC
+            LIMIT ?
+        ''', (limit,)).fetchall()
+        results = [dict(r) for r in rows]
+    finally:
+        conn.close()
+
+    return jsonify({'results': results, 'total': len(results), 'leads_only': leads_only})
 
 
 @app.route('/metadata')
