@@ -14,7 +14,7 @@ import os
 import shutil
 import urllib.request
 
-DATA_DIR = 'data'
+from etl.paths import DATA_DIR
 
 # gnomAD v4.1 constraint metrics (latest)
 GNOMAD_V4_CONSTRAINT_URL = 'https://storage.googleapis.com/gcp-public-data--gnomad/release/4.1/constraint/gnomad.v4.1.constraint_metrics.tsv'
@@ -96,7 +96,7 @@ def main():
             print(f"  {f}: {size_mb:.1f} MB")
     
     print()
-    print("Next step: Run 'python import_gnomad.py' to import into database")
+    print("Next step: Run 'python -m etl.import_gnomad' to import into database")
 
 
 if __name__ == '__main__':

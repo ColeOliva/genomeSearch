@@ -1,41 +1,18 @@
-import runpy
-import sys
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 
+from etl.paths import DATABASE as ETL_DATABASE, ROOT_DIR as ETL_ROOT
 from research.paths import DB_PATH, RESULTS_DIR
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 
-ENTRYPOINTS = [
-    ('bridge_go_enrichment.py', 'bridge_go_enrichment', 'get_bridge_enrichment'),
-    ('domain_bridge_analysis.py', 'domain_bridge_analysis', 'analyze_domain_bridges'),
-    ('find_pleiotropic_hubs.py', 'find_pleiotropic_hubs', 'find_pleiotropic_genes'),
-    ('go_enrichment.py', 'go_enrichment', 'run_enrichment'),
-    ('mechanism_analysis.py', 'mechanism_analysis', 'run_mechanism_analysis'),
-    ('scoring_metric.py', 'scoring_metric', 'build_pleiotropy_index'),
-    ('semantic_clustering.py', 'semantic_clustering', 'run_semantic_clustering'),
-    ('sensitivity_analysis.py', 'sensitivity_analysis', 'run_sensitivity_analysis'),
-]
 
-
-@pytest.mark.parametrize('script, module_name, function_name', ENTRYPOINTS)
-def test_legacy_entrypoint_calls_research_module(monkeypatch, script, module_name, function_name):
-    calls = []
-    implementation = ModuleType(f'research.{module_name}')
-    setattr(implementation, function_name, lambda: calls.append(function_name))
-    monkeypatch.setitem(sys.modules, f'research.{module_name}', implementation)
-
-    runpy.run_path(str(ROOT_DIR / script), run_name='__main__')
-
-    assert calls == [function_name]
-
-
-def test_research_paths_resolve_from_repository_root():
+def test_research_and_etl_paths_resolve_from_repository_root():
     assert Path(DB_PATH) == ROOT_DIR / 'data' / 'genome.db'
     assert Path(RESULTS_DIR) == ROOT_DIR / 'results'
+    assert Path(ETL_ROOT) == ROOT_DIR
+    assert Path(ETL_DATABASE).name in ('genome.db', 'sample.db')
 
 
 def test_semantic_clustering_word_boundaries():
@@ -52,7 +29,7 @@ def test_semantic_clustering_word_boundaries():
 
 
 def test_gwas_effect_size_separation_and_gene_splitting():
-    from import_gwas import parse_effect_size, split_gene_symbols
+    from etl.import_gwas import parse_effect_size, split_gene_symbols
 
     or_val, beta_val = parse_effect_size('1.33', '[1.22-1.45]')
     assert or_val == pytest.approx(1.33) and beta_val is None
@@ -82,8 +59,6 @@ def test_locus_collapsing_groups_nearby_and_band_genes():
     out = assign_loci_records(records, window_bp=500_000)
     by_sym = {r['symbol']: r for r in out}
 
-    # FADS2 (99.0) captures FADS1 (within ±500 kb) and MID (+450 kb),
-    # but NOT CHAINED (+850 kb from FADS2 — proves greedy clumping avoids chaining)
     assert by_sym['FADS1']['locus_id'] == by_sym['FADS2']['locus_id']
     assert by_sym['MID']['locus_id'] == by_sym['FADS2']['locus_id']
     assert by_sym['FADS2']['is_locus_lead'] is True
@@ -105,3 +80,17 @@ def test_parse_clinvar_phenotypes_strips_boilerplate_and_splits():
     assert parsed == {'cranioectodermal dysplasia 2', 'short-rib thoracic dysplasia 7'}
     assert parse_clinvar_phenotypes(None) == set()
     assert parse_clinvar_phenotypes('not provided|not specified|-') == set()
+
+
+def test_vus_cohort_classifier_and_priority():
+    from research.vus_bottleneck import classify_vus_cohort, compute_vus_priority
+
+    assert classify_vus_cohort(1.0, 0.18, 1, 200, 300) == 'vus_bottleneck'
+    assert classify_vus_cohort(1.0, 0.18, 1, 200, 1000) == 'other'  # low vus_ratio (0.20)
+    assert classify_vus_cohort(1.0, 0.18, 25, 200, 300) == 'constrained_established'
+    assert classify_vus_cohort(0.01, 1.1, 0, 200, 300) == 'tolerant_high_vus'
+    assert classify_vus_cohort(None, 0.2, 0, 200, 300) == 'unclassified'
+
+    high = compute_vus_priority(0.15, 0.85, 1000, True, True)
+    low = compute_vus_priority(0.85, 0.15, 10, False, False)
+    assert high > low

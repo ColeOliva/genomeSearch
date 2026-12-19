@@ -16,8 +16,7 @@ import hashlib
 import os
 import sqlite3
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
-DATABASE = os.environ.get('GENOME_DB', os.path.join(DATA_DIR, 'genome.db'))
+from etl.paths import DATA_DIR, DATABASE
 
 # Input files
 V4_CONSTRAINT_FILE = os.path.join(DATA_DIR, 'gnomad_v4_constraint.tsv')
@@ -171,7 +170,7 @@ def import_v4_constraints(conn, primary_map, synonym_map):
     """Import one preferred canonical/MANE Select constraint record per human gene from gnomAD v4.1."""
     if not os.path.exists(V4_CONSTRAINT_FILE):
         print(f"  File not found: {V4_CONSTRAINT_FILE}")
-        print("  Run 'python download_gnomad.py' first")
+        print("  Run 'python -m etl.download_gnomad' first")
         return 0
 
     print(f"  Importing from {V4_CONSTRAINT_FILE}")
@@ -265,7 +264,7 @@ def import_v2_lof_metrics(conn, primary_map, synonym_map):
     """Import one gene-level constraint record per human gene from gnomAD v2.1.1."""
     if not os.path.exists(V2_LOF_FILE):
         print(f"  File not found: {V2_LOF_FILE}")
-        print("  Run 'python download_gnomad.py' first")
+        print("  Run 'python -m etl.download_gnomad' first")
         return 0
 
     print(f"  Importing from {V2_LOF_FILE}")
@@ -344,7 +343,7 @@ def main():
 
     if not os.path.exists(DATABASE):
         print(f"Error: Database not found at {DATABASE}")
-        print("Run 'python build_database.py' first")
+        print("Run 'python -m etl.build_database' first")
         return
 
     conn = sqlite3.connect(DATABASE)

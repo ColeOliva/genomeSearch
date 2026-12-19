@@ -12,7 +12,7 @@ import os
 import shutil
 import urllib.request
 
-DATA_DIR = "data"
+from etl.paths import DATA_DIR
 
 # ClinVar FTP URLs
 CLINVAR_FILES = {
@@ -76,9 +76,9 @@ def main():
     print("\n" + "=" * 50)
     print("ClinVar download complete!")
     print("\nFiles downloaded to data/:")
-    print("  - variant_summary.txt.gz (kept compressed; streamed directly by import_clinvar.py)")
+    print("  - variant_summary.txt.gz (kept compressed; streamed directly by etl.import_clinvar)")
     print("  - gene_specific_summary.txt (~3.5 MB)")
-    print("\nNext step: Run 'python import_clinvar.py' to import the data.")
+    print("\nNext step: Run 'python -m etl.import_clinvar' to import the data.")
 
 
 if __name__ == "__main__":

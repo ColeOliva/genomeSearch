@@ -7,10 +7,8 @@ import hashlib
 import os
 import sqlite3
 
-ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
-DATA_DIR = os.path.join(ROOT_DIR, 'data')
-DATABASE = os.environ.get('GENOME_DB', os.path.join(DATA_DIR, 'genome.db'))
-INPUT_CSV = os.path.join(ROOT_DIR, 'results', 'multi_omic_npi.csv')
+from etl.paths import DATA_DIR, DATABASE, RESULTS_DIR, ROOT_DIR
+INPUT_CSV = os.path.join(RESULTS_DIR, 'multi_omic_npi.csv')
 
 
 def sha256_file(path):

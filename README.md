@@ -83,51 +83,58 @@ Interactive karyotype showing all chromosomes with gene markers. Click any chrom
 
 4. **Download gene data from NCBI** (first time only)
    ```bash
-   python download_data.py
+   python -m etl.download_data
    ```
-   This downloads ~3GB of gene annotation data from NCBI FTP.
+   This downloads compressed gene annotation files from NCBI FTP.
 
 5. **Download GWAS Catalog** (optional, for trait associations)
    ```bash
-   python download_gwas.py
+   python -m etl.download_gwas
    ```
-   This downloads ~60MB of gene-trait association data from EBI.
+   This downloads gene-trait association data from EBI.
 
 6. **Download gnomAD Constraint Data** (optional, for mutation tolerance)
    ```bash
-   python download_gnomad.py
+   python -m etl.download_gnomad
    ```
    This downloads ~100MB of gene constraint metrics from gnomAD.
 
 7. **Download ClinVar Data** (optional, for pathogenic variants)
    ```bash
-   python download_clinvar.py
+   python -m etl.download_clinvar
    ```
-   This downloads ~400MB of clinical variant data from NCBI ClinVar.
+   This downloads ~400MB of compressed clinical variant data from NCBI ClinVar.
 
 8. **Build the database** (first time only)
    ```bash
-   python build_database.py
+   python -m etl.build_database
    ```
-   This processes the NCBI data and creates the SQLite database (~500MB). Takes 10-20 minutes.
+   This processes the NCBI data and creates the SQLite database. Takes 10-20 minutes.
 
 9. **Import GWAS data** (optional, if downloaded)
    ```bash
-   python import_gwas.py
+   python -m etl.import_gwas
    ```
    This adds 1.19M+ deduplicated gene-trait associations (1.01M+ GWS at `p <= 5e-8`).
 
 10. **Import gnomAD data** (optional, if downloaded)
     ```bash
-    python import_gnomad.py
+    python -m etl.import_gnomad
     ```
     This adds 37K+ canonical/gene-level constraint records across v4.1 and v2.1.1.
 
 11. **Import ClinVar data** (optional, if downloaded)
     ```bash
-    python import_clinvar.py
+    python -m etl.import_clinvar
     ```
     This adds 324K+ GRCh38 pathogenic/likely pathogenic variant records with clinical significance.
+
+12. **Import gene summaries and Multi-Omic NPI scores** (optional)
+    ```bash
+    python -m etl.import_gene_summaries
+    python -m etl.import_pleiotropy
+    python -m etl.rebuild_fts
+    ```
 
 12. **Start the application**
     ```bash
@@ -174,12 +181,11 @@ Each gene shows:
 | Area | Contents |
 |------|----------|
 | Flask app | `app.py`, `schema.py`, `static/`, and `templates/` |
-| Database setup | `build_database.py`, `rebuild_fts.py` |
-| Data ingestion | `download_*.py`, `import_*.py` |
-| Research analyses | Scripts in `research/`, with root-level compatibility launchers for existing commands; see the [research script guide](docs/research-scripts.md). CSV and plot outputs are in `results/` |
+| ETL pipeline | `etl/` (`download_*.py`, `import_*.py`, `build_database.py`, `rebuild_fts.py`, `paths.py`) |
+| Research analyses | `research/` (see [research script guide](docs/research-scripts.md)); reproducible outputs go to gitignored `results/` |
 | Archived analysis | Earlier paradox-gene scripts and their outputs in `archive_paradox/` |
 | Local data | Downloaded source files and the active SQLite database in `data/` |
-| Tests | `tests/`, with the sample database and its builder in `tests/fixtures/` |
+| Tests | `tests/`, with the sample database builder in `tests/fixtures/` |
 | .NET port | API, importer, tests, and specification in `dotnet/`; deployment notes are in `docs/` |
 
 The Flask app uses `data/genome.db` by default; set `GENOME_DB` to use another
@@ -261,7 +267,7 @@ pip install redis
 ```
 
 - Cache invalidation:
-  - Import scripts (e.g., `import_gwas.py`, `import_gnomad.py`, `import_clinvar.py`, `import_gene_summaries.py`) automatically bump the database file's modification time when they finish, which ensures cached search results are invalidated shortly after imports.
+  - Import scripts (e.g., `etl/import_gwas.py`, `etl/import_gnomad.py`, `etl/import_clinvar.py`, `etl/import_gene_summaries.py`, `etl/import_pleiotropy.py`) automatically bump the database file's modification time when they finish, which ensures cached search results are invalidated shortly after imports.
   - You can also clear the cache manually via an admin endpoint:
 
 ```bash

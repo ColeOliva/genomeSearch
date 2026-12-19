@@ -20,8 +20,7 @@ import re
 import sqlite3
 import sys
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
-DATABASE = os.environ.get('GENOME_DB', os.path.join(DATA_DIR, 'genome.db'))
+from etl.paths import DATA_DIR, DATABASE
 GWAS_FILE = os.path.join(DATA_DIR, 'gwas_catalog.tsv')
 GWS_THRESHOLD = 5e-8
 GENE_SPLIT_RE = re.compile(r'\s*(?:,|;| - | x )\s*')
@@ -408,7 +407,7 @@ def main():
         conn.close()
 
     if '--rebuild-fts' in sys.argv:
-        from rebuild_fts import rebuild_fts
+        from etl.rebuild_fts import rebuild_fts
         rebuild_fts()
 
     try:
@@ -416,7 +415,7 @@ def main():
     except Exception:
         pass
 
-    print("\nImport complete! Run 'python rebuild_fts.py' if FTS index needs refreshing.")
+    print("\nImport complete! Run 'python -m etl.rebuild_fts' if FTS index needs refreshing.")
 
 
 if __name__ == '__main__':

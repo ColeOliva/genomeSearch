@@ -7,7 +7,7 @@ This script:
 3. Parses gene2go.txt to add GO term keywords
 4. Builds the FTS5 full-text search index
 
-Run download_data.py first to get the required data files.
+Run `python -m etl.download_data` first to get the required data files.
 """
 
 import gzip
@@ -344,7 +344,7 @@ def main():
     fh_info, _ = _open_text('gene_info')
     if fh_info is None:
         print(f"ERROR: gene_info.gz / gene_info.txt not found in {DATA_DIR}!")
-        print("Run 'python download_data.py' first to download the data.")
+        print("Run 'python -m etl.download_data' first to download the data.")
         return
     fh_info.close()
     

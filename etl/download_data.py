@@ -1,13 +1,13 @@
 """
 Download NCBI Gene data files (kept compressed as .gz to save ~19 GB of disk space).
 
-build_database.py reads gene_info.gz and gene2go.gz directly via streaming.
+etl.build_database reads gene_info.gz and gene2go.gz directly via streaming.
 """
 
 import os
 import urllib.request
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
+from etl.paths import DATA_DIR
 
 FILES = {
     'gene_info.gz': {
@@ -50,7 +50,7 @@ def main():
     for filename, info in FILES.items():
         print(f"\n[{filename}] {info['description']}")
         download_file(filename, info['url'], DATA_DIR)
-    print("\nDownload complete! Run 'python build_database.py' next.")
+    print("\nDownload complete! Run 'python -m etl.build_database' next.")
 
 
 if __name__ == '__main__':

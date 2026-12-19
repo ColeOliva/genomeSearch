@@ -6,7 +6,7 @@ CSV_PATH = os.path.join(RESULTS_DIR, 'semantic_pleiotropy_hubs.csv')
 
 def analyze_domain_bridges():
     if not os.path.exists(CSV_PATH):
-        print(f"Error: Could not find {CSV_PATH}. Run semantic_clustering.py first.")
+        print(f"Error: Could not find {CSV_PATH}. Run 'python -m research.semantic_clustering' first.")
         return
 
     df = pd.read_csv(CSV_PATH)

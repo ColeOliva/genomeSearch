@@ -8,7 +8,7 @@ import shutil
 import urllib.request
 import zipfile
 
-DATA_DIR = os.path.join(os.path.dirname(__file__), 'data')
+from etl.paths import DATA_DIR
 
 # GWAS Catalog - gene-trait associations (from FTP server)
 # Full version with ontology annotations
@@ -139,7 +139,7 @@ def main():
         print("=" * 60)
         print("Download complete!")
         print()
-        print("Next step: Run 'python import_gwas.py' to import into database.")
+        print("Next step: Run 'python -m etl.import_gwas' to import into database.")
         print("=" * 60)
     else:
         print()

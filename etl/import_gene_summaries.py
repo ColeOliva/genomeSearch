@@ -9,8 +9,7 @@ import hashlib
 import os
 import sqlite3
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data')
-DATABASE = os.environ.get('GENOME_DB', os.path.join(DATA_DIR, 'genome.db'))
+from etl.paths import DATA_DIR, DATABASE
 SUMMARY_FILE = os.path.join(DATA_DIR, 'gene_summary.gz')
 
 

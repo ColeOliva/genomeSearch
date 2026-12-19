@@ -19,8 +19,7 @@ import hashlib
 import os
 import sqlite3
 
-DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
-DATABASE = os.environ.get("GENOME_DB", os.path.join(DATA_DIR, "genome.db"))
+from etl.paths import DATA_DIR, DATABASE
 TARGET_ASSEMBLY = os.environ.get("CLINVAR_ASSEMBLY", "GRCh38")
 
 # Only import pathogenic/likely pathogenic variants
@@ -189,7 +188,7 @@ def import_gene_summary(conn, primary_map, synonym_map, valid_gene_ids):
     """Import gene-specific summary with pathogenic variant counts."""
     filepath = os.path.join(DATA_DIR, "gene_specific_summary.txt")
     if not os.path.exists(filepath):
-        print(f"  {filepath} not found. Run download_clinvar.py first.")
+        print(f"  {filepath} not found. Run 'python -m etl.download_clinvar' first.")
         return 0
 
     print("Importing gene-specific summary...")
@@ -290,7 +289,7 @@ def import_variants(conn, primary_map, synonym_map, valid_gene_ids, assembly=TAR
     """Import pathogenic/likely pathogenic variants for a single genome assembly."""
     fh, filepath = _open_variant_file()
     if fh is None:
-        print("  variant_summary.txt.gz / variant_summary.txt not found. Run download_clinvar.py first.")
+        print("  variant_summary.txt.gz / variant_summary.txt not found. Run 'python -m etl.download_clinvar' first.")
         return 0
 
     print(f"Importing pathogenic variants from {os.path.basename(filepath)} (assembly={assembly})...")
@@ -416,7 +415,7 @@ def print_stats(conn):
 def main():
     if not os.path.exists(DATABASE):
         print(f"Database not found: {DATABASE}")
-        print("Please run build_database.py first.")
+        print("Please run 'python -m etl.build_database' first.")
         return
 
     conn = sqlite3.connect(DATABASE)
