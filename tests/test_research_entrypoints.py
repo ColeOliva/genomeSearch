@@ -66,3 +66,32 @@ def test_gwas_effect_size_separation_and_gene_splitting():
     assert split_gene_symbols('GENE1, GENE2 - GENE3; GENE4 x GENE5') == [
         'GENE1', 'GENE2', 'GENE3', 'GENE4', 'GENE5'
     ]
+
+
+def test_locus_collapsing_groups_nearby_and_band_genes():
+    from research.locus_collapsing import assign_loci_records
+
+    records = [
+        {'gene_id': 1, 'symbol': 'FADS1', 'chrom': '11', 'pos': 61_800_000, 'map_location': '11q12.2', 'Pleiotropy_Index': 98.0},
+        {'gene_id': 2, 'symbol': 'FADS2', 'chrom': '11', 'pos': 61_850_000, 'map_location': '11q12.2', 'Pleiotropy_Index': 99.0},
+        {'gene_id': 3, 'symbol': 'MID', 'chrom': '11', 'pos': 62_300_000, 'map_location': '11q12.3', 'Pleiotropy_Index': 85.0},
+        {'gene_id': 4, 'symbol': 'CHAINED', 'chrom': '11', 'pos': 62_700_000, 'map_location': '11q13.1', 'Pleiotropy_Index': 80.0},
+        {'gene_id': 5, 'symbol': 'PCDHA2', 'chrom': '5', 'pos': None, 'map_location': '5q31.3', 'Pleiotropy_Index': 50.0},
+        {'gene_id': 6, 'symbol': 'PCDHA3', 'chrom': '5', 'pos': None, 'map_location': '5q31.3', 'Pleiotropy_Index': 55.0},
+    ]
+    out = assign_loci_records(records, window_bp=500_000)
+    by_sym = {r['symbol']: r for r in out}
+
+    # FADS2 (99.0) captures FADS1 (within ±500 kb) and MID (+450 kb),
+    # but NOT CHAINED (+850 kb from FADS2 — proves greedy clumping avoids chaining)
+    assert by_sym['FADS1']['locus_id'] == by_sym['FADS2']['locus_id']
+    assert by_sym['MID']['locus_id'] == by_sym['FADS2']['locus_id']
+    assert by_sym['FADS2']['is_locus_lead'] is True
+    assert by_sym['FADS1']['is_locus_lead'] is False
+    assert by_sym['FADS2']['locus_size'] == 3
+    assert by_sym['CHAINED']['locus_id'] != by_sym['FADS2']['locus_id']
+    assert by_sym['CHAINED']['is_locus_lead'] is True
+
+    assert by_sym['PCDHA2']['locus_id'] == by_sym['PCDHA3']['locus_id'] == 'band:5q31.3'
+    assert by_sym['PCDHA3']['is_locus_lead'] is True
+    assert by_sym['PCDHA2']['is_locus_lead'] is False

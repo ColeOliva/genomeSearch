@@ -24,9 +24,10 @@ constraints, and GO annotations for each analysis.
 | `python -m research.find_pleiotropic_hubs` | Human GWS GWAS associations (`tax_id = 9606`, `is_gws = 1`) in the database | `results/pleiotropic_hubs.csv` (includes `distinct_efo_count`) |
 | `python -m research.semantic_clustering` | Human GWS GWAS associations in the database | `results/semantic_pleiotropy_hubs.csv` (word-boundary domain clustering, 1 row per `gene_id`) |
 | `python -m research.scoring_metric` | `results/semantic_pleiotropy_hubs.csv`; canonical gene constraints in the database | `results/normalized_pleiotropy_index.csv` (strictly 1 row per `gene_id`; includes `pLI` and `LOEUF` NPI variants) |
+| `python -m research.locus_collapsing` | `results/normalized_pleiotropy_index.csv`; human GWS coordinates in the database | `results/npi_with_loci.csv`, `results/npi_locus_collapsed.csv` (greedy ±500 kb clumping), and `reported` vs `mapped` sensitivity summary |
 | `python -m research.domain_bridge_analysis` | `results/semantic_pleiotropy_hubs.csv` | `results/underrated_bridge_genes.csv`; summary to the console |
-| `python -m research.go_enrichment` | `results/normalized_pleiotropy_index.csv`; human GO annotations (`tax_id = 9606`) | `results/go_enrichment_top1000.csv` (with `go_id`, fold enrichment, BH `q_value`) and `results/go_enrichment_top1000.png` |
-| `python -m research.bridge_go_enrichment` | `results/normalized_pleiotropy_index.csv`; human GO Process annotations (`exact 3 domains`) | BH FDR-corrected enrichment summaries to the console |
+| `python -m research.go_enrichment` | `results/npi_locus_collapsed.csv` (or `normalized_pleiotropy_index.csv`); human GO annotations | `results/go_enrichment_top1000_matched_split.csv`, `results/go_enrichment_top1000.csv`, and 3-panel `results/go_enrichment_top1000.png` (matched `GWS + gnomAD + GO` background, split by category with within-category BH FDR) |
+| `python -m research.bridge_go_enrichment` | `results/npi_with_loci.csv` (or `normalized_pleiotropy_index.csv`); GWAS-matched human GO Process annotations | Gene-level and locus-collapsed BH FDR enrichment with `[CLUSTER ARTIFACT]` flagging |
 | `python -m research.sensitivity_analysis` | `results/semantic_pleiotropy_hubs.csv`; canonical gene constraints in the database | Rank stability, LOEUF/baseline comparisons, and Spearman correlations to the console |
 | `python -m research.mechanism_analysis` | Human GO annotations (`tax_id = 9606`) for a fixed set of five genes | `results/mechanism_go_analysis.csv` and a console summary |
 

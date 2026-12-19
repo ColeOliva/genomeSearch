@@ -7,6 +7,7 @@ from math import comb
 from research.paths import DB_PATH, RESULTS_DIR
 
 TOP_N = 1000
+CATEGORIES = ['Process', 'Function', 'Component']
 
 
 def benjamini_hochberg(pvals):
@@ -25,109 +26,176 @@ def benjamini_hochberg(pvals):
     return np.minimum(qvals_final, 1.0)
 
 
-def run_enrichment(top_n=TOP_N):
-    print(f"Running human-only GO enrichment for top {top_n} unique NPI genes...")
-    os.makedirs(RESULTS_DIR, exist_ok=True)
+def _get_background_ids(conn, background, id_col='gene_id'):
+    """Return set of allowed human gene IDs for the requested enrichment background."""
+    if background == 'all':
+        q = "SELECT DISTINCT gene_id FROM genes WHERE tax_id = 9606"
+    elif background == 'gwas':
+        q = (
+            "SELECT DISTINCT gt.gene_id FROM gene_traits gt "
+            "JOIN genes g ON gt.gene_id = g.gene_id "
+            "WHERE g.tax_id = 9606 AND gt.is_gws = 1"
+        )
+    elif background == 'matched':
+        q = (
+            "SELECT DISTINCT gt.gene_id FROM gene_traits gt "
+            "JOIN gene_constraints gc ON gt.gene_id = gc.gene_id "
+            "JOIN genes g ON gt.gene_id = g.gene_id "
+            "WHERE g.tax_id = 9606 AND gt.is_gws = 1"
+        )
+    else:
+        raise ValueError(f"Unknown background mode: {background}")
+    return {int(r[0]) for r in conn.execute(q).fetchall()}
 
+
+def _run_hypergeom_by_category(go_df, target_ids, allowed_bg_ids, id_col='gene_id'):
+    """Compute GO enrichment split by category with within-category BH FDR."""
+    from scipy.stats import hypergeom
+
+    scoped_go = go_df[go_df[id_col].isin(allowed_bg_ids)]
+    bg_ids = set(scoped_go[id_col].unique())
+    M = len(bg_ids)
+    targets = target_ids.intersection(bg_ids)
+    N = len(targets)
+
+    all_dfs = []
+    for cat in CATEGORIES:
+        cat_df = scoped_go[scoped_go['category'] == cat]
+        if cat_df.empty or N == 0:
+            continue
+        go_meta = cat_df.drop_duplicates('go_id').set_index('go_id')['go_term'].to_dict()
+        term_to_genes = cat_df.groupby('go_id')[id_col].apply(set).to_dict()
+
+        records = []
+        for go_id, geneset in term_to_genes.items():
+            n = len(geneset)
+            k = len(geneset.intersection(targets))
+            if k == 0:
+                continue
+            pval = float(hypergeom.sf(k - 1, M, n, N))
+            fold = (k / N) / (n / M) if n > 0 else 0.0
+            records.append((go_id, go_meta.get(go_id, go_id), cat, n, k, fold, pval))
+
+        if not records:
+            continue
+        cat_res = pd.DataFrame(
+            records,
+            columns=['go_id', 'go_term', 'category', 'bg_count', 'top_count', 'fold_enrichment', 'p_value'],
+        )
+        cat_res['q_value'] = benjamini_hochberg(cat_res['p_value'].values)
+        cat_res = cat_res.sort_values(['q_value', 'p_value'])
+        all_dfs.append(cat_res)
+
+    combined = pd.concat(all_dfs, ignore_index=True) if all_dfs else pd.DataFrame(
+        columns=['go_id', 'go_term', 'category', 'bg_count', 'top_count', 'fold_enrichment', 'p_value', 'q_value']
+    )
+    return combined, M, N
+
+
+def run_enrichment(top_n=TOP_N, background='matched', locus_collapsed=True):
+    """Run human-only GO enrichment split by category with selectable background."""
+    # Prefer locus-collapsed leads when available
+    leads_csv = os.path.join(RESULTS_DIR, 'npi_locus_collapsed.csv')
     npi_csv = os.path.join(RESULTS_DIR, 'normalized_pleiotropy_index.csv')
-    if not os.path.exists(npi_csv):
+    if locus_collapsed and os.path.exists(leads_csv):
+        source_csv = leads_csv
+        mode_label = 'locus-collapsed leads'
+    elif os.path.exists(npi_csv):
+        source_csv = npi_csv
+        mode_label = 'unique genes'
+        locus_collapsed = False
+    else:
         print(f"Error: {npi_csv} not found. Run scoring_metric first.")
         return
 
-    df = pd.read_csv(npi_csv)
-    if 'gene_id' in df.columns:
-        df = df.drop_duplicates(subset=['gene_id'], keep='first')
-        top_ids = set(df.head(top_n)['gene_id'].astype(int).tolist())
-        id_col = 'gene_id'
-    else:
-        df = df.drop_duplicates(subset=['symbol'], keep='first')
-        top_ids = set(df.head(top_n)['symbol'].tolist())
-        id_col = 'symbol'
+    print(f"Running human-only GO enrichment: top {top_n} {mode_label}, background={background}...")
+    os.makedirs(RESULTS_DIR, exist_ok=True)
 
-    if not os.path.exists(DB_PATH):
-        print(f"Error: database not found at {DB_PATH}")
-        return
+    df = pd.read_csv(source_csv).drop_duplicates(subset=['gene_id'], keep='first')
+    top_ids = set(df.head(top_n)['gene_id'].astype(int).tolist())
 
     conn = sqlite3.connect(DB_PATH)
-    query = '''
-    SELECT g.gene_id, g.symbol, go.go_id, go.go_term, go.category
-    FROM gene_go_terms go
-    JOIN genes g ON go.gene_id = g.gene_id
-    WHERE g.tax_id = 9606
-    '''
-    go_df = pd.read_sql_query(query, conn)
+    go_df = pd.read_sql_query(
+        '''
+        SELECT g.gene_id, go.go_id, go.go_term, go.category
+        FROM gene_go_terms go
+        JOIN genes g ON go.gene_id = g.gene_id
+        WHERE g.tax_id = 9606
+        ''',
+        conn,
+    )
+    allowed_all = _get_background_ids(conn, 'all')
+    allowed_selected = _get_background_ids(conn, background)
     conn.close()
 
-    bg_ids = set(go_df[id_col].unique())
-    M = len(bg_ids)
-    target_ids = top_ids.intersection(bg_ids)
-    N = len(target_ids)
-    print(f"Human background genes with GO annotations: M={M:,}")
-    print(f"Top {top_n} unique genes present in background: N={N:,}")
+    # Primary split enrichment on selected matched background
+    res_df, M, N = _run_hypergeom_by_category(go_df, top_ids, allowed_selected, 'gene_id')
+    res_df['background'] = background
+    res_df['bg_genes'] = M
+    res_df['target_genes'] = N
+    res_df = res_df.sort_values(['category', 'q_value', 'p_value'])
 
-    go_meta = go_df.drop_duplicates('go_id').set_index('go_id')[['go_term', 'category']].to_dict('index')
-    term_to_genes = go_df.groupby('go_id')[id_col].apply(set).to_dict()
+    split_csv = os.path.join(RESULTS_DIR, f'go_enrichment_top{top_n}_matched_split.csv')
+    res_df.to_csv(split_csv, index=False)
 
-    try:
-        from scipy.stats import hypergeom
-        use_scipy = True
-    except ImportError:
-        use_scipy = False
-
-    records = []
-    for go_id, geneset in term_to_genes.items():
-        n = len(geneset)
-        k = len(geneset.intersection(target_ids))
-        if k == 0:
-            continue
-        if use_scipy:
-            pval = float(hypergeom.sf(k - 1, M, n, N))
-        else:
-            denom = comb(M, N)
-            pval = sum(comb(n, i) * comb(M - n, N - i) for i in range(k, min(n, N) + 1)) / denom if denom > 0 else 1.0
-        fold = (k / N) / (n / M) if N > 0 and n > 0 else 0.0
-        meta = go_meta.get(go_id, {'go_term': go_id, 'category': ''})
-        records.append((go_id, meta['go_term'], meta['category'], n, k, fold, pval))
-
-    if not records:
-        print("No GO terms enriched in top gene set.")
-        return
-
-    res_df = pd.DataFrame(
-        records,
-        columns=['go_id', 'go_term', 'category', 'bg_count', 'top_count', 'fold_enrichment', 'p_value'],
-    )
-    res_df['q_value'] = benjamini_hochberg(res_df['p_value'].values)
-    res_df = res_df.sort_values('p_value')
-
+    # Also write the overall top terms (all categories) against the `all` human background
+    # for direct before/after comparison when desired.
+    res_all_df, M_all, N_all = _run_hypergeom_by_category(go_df, top_ids, allowed_all, 'gene_id')
     out_csv = os.path.join(RESULTS_DIR, f'go_enrichment_top{top_n}.csv')
-    res_df.to_csv(out_csv, index=False)
-    print(f"Saved enrichment results to {out_csv} ({len(res_df):,} tested terms)")
+    res_df.sort_values('p_value').to_csv(out_csv, index=False)
 
-    print('\nTop 10 enriched human GO terms:')
-    for _, row in res_df.head(10).iterrows():
-        print(
-            f"- [{row['go_id']}] {row['go_term']} "
-            f"(bg={row['bg_count']}, top={row['top_count']}, fold={row['fold_enrichment']:.2f}x, "
-            f"p={row['p_value']:.2e}, q={row['q_value']:.2e})"
-        )
+    print(f"  Matched background ({background}): M={M:,}, N={N:,}, terms={len(res_df):,}")
+    print(f"  All-human comparison:              M={M_all:,}, N={N_all:,}, terms={len(res_all_df):,}")
 
+    for cat in CATEGORIES:
+        sub = res_df[res_df['category'] == cat].head(6)
+        print(f"\nTop {cat} terms (background={background}, M={M:,}):")
+        if sub.empty:
+            print("  (none)")
+            continue
+        for _, row in sub.iterrows():
+            print(
+                f"  - [{row['go_id']}] {row['go_term']} "
+                f"(bg={row['bg_count']}, k={row['top_count']}, fold={row['fold_enrichment']:.2f}x, "
+                f"q={row['q_value']:.2e})"
+            )
+
+    # 3-panel plot by category using the strict matched background
     try:
         import matplotlib.pyplot as plt
-        top_plot = res_df.head(10).iloc[::-1]
-        safe_p = np.clip(top_plot['p_value'].values, 1e-300, 1.0)
-        plt.figure(figsize=(9, 6))
-        plt.barh(range(len(top_plot)), -np.log10(safe_p), color='C0')
-        plt.yticks(range(len(top_plot)), top_plot['go_term'])
-        plt.xlabel('-log10(p-value)')
-        plt.title(f'Human GO Enrichment: Top {top_n} Unique NPI Genes (M={M:,})')
-        plt.tight_layout()
+
+        fig, axes = plt.subplots(1, 3, figsize=(17, 6.5))
+        colors = {'Process': '#2563eb', 'Function': '#059669', 'Component': '#d97706'}
+        for ax, cat in zip(axes, CATEGORIES):
+            top_plot = res_df[res_df['category'] == cat].head(8).iloc[::-1]
+            if top_plot.empty:
+                ax.set_title(f"{cat} (no hits)")
+                continue
+            labels = [t if len(t) <= 38 else t[:35] + '...' for t in top_plot['go_term']]
+            safe_q = np.clip(top_plot['q_value'].values, 1e-300, 1.0)
+            ax.barh(range(len(top_plot)), -np.log10(safe_q), color=colors[cat])
+            ax.set_yticks(range(len(top_plot)))
+            ax.set_yticklabels(labels, fontsize=8.5)
+            ax.set_xlabel('-log10(BH q-value)')
+            ax.set_title(f'GO {cat}', fontweight='bold')
+            ax.grid(axis='x', alpha=0.25)
+
+        fig.suptitle(
+            f'Human GO Enrichment by Category — Top {top_n} {mode_label.title()} '
+            f'(Matched Background: {background}, M={M:,}, N={N:,})',
+            fontsize=12,
+            fontweight='bold',
+        )
+        plt.tight_layout(rect=[0, 0, 1, 0.94])
         fig_path = os.path.join(RESULTS_DIR, f'go_enrichment_top{top_n}.png')
-        plt.savefig(fig_path, dpi=300)
+        plt.savefig(fig_path, dpi=220)
         plt.close()
-        print(f"Saved barplot to {fig_path}")
-    except Exception:
-        print("matplotlib not available or plotting failed; skipping figure generation.")
+        print(f"\nSaved 3-panel barplot to {fig_path}")
+    except Exception as exc:
+        print(f"Plotting skipped ({exc}).")
+
+    print(f"Saved split results to {split_csv}")
+    print(f"Saved summary results to {out_csv}")
 
 
 if __name__ == '__main__':
