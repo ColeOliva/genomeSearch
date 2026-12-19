@@ -316,9 +316,20 @@ def search():
         cursor.execute(f'''
             SELECT g.gene_id, g.tax_id, g.symbol, g.name, g.chromosome,
                    g.map_location, g.description, g.gene_type,
-                   s.common_name as species_name
+                   s.common_name as species_name,
+                   NULL as matched_text,
+                   (SELECT COUNT(*) FROM gene_traits gt WHERE gt.gene_id = g.gene_id) as trait_count,
+                   (SELECT gc.pli FROM gene_constraints gc WHERE gc.gene_id = g.gene_id
+                    ORDER BY CASE gc.gnomad_version WHEN 'v4.1' THEN 1 WHEN 'v2.1.1' THEN 2 ELSE 3 END LIMIT 1) as pli,
+                   (SELECT gc.loeuf FROM gene_constraints gc WHERE gc.gene_id = g.gene_id
+                    ORDER BY CASE gc.gnomad_version WHEN 'v4.1' THEN 1 WHEN 'v2.1.1' THEN 2 ELSE 3 END LIMIT 1) as loeuf,
+                   (EXISTS (SELECT 1 FROM gene_summaries gs WHERE gs.gene_id = g.gene_id)) as has_summary,
+                   (EXISTS (SELECT 1 FROM gene_traits gt WHERE gt.gene_id = g.gene_id)) as has_gwas,
+                   (SELECT MAX(pathogenic_alleles) FROM clinvar_gene_summary cv WHERE cv.gene_id = g.gene_id) as clinvar_pathogenic,
+                   {pleiotropy_cols}
             FROM genes g
             JOIN species s ON g.tax_id = s.tax_id
+            {pleiotropy_join}
             WHERE {fb_where}
             LIMIT ? OFFSET ?
         ''', fb_params + [per_page, offset])
@@ -668,4 +679,6 @@ def admin_clear_cache():
 
 
 if __name__ == '__main__':
-    app.run(debug=True, port=5000)
+    debug = os.environ.get('FLASK_DEBUG', '').lower() in ('1', 'true', 'yes')
+    port = int(os.environ.get('PORT', '5000'))
+    app.run(debug=debug, port=port)

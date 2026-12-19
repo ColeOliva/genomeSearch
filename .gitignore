@@ -12,6 +12,7 @@ data/*.txt
 data/*.tsv
 data/*.zip
 data/*.rpt
+data/*.obo
 
 # Generated research outputs (reproducible via python -m research.<script>)
 results/*.csv
